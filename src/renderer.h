@@ -24,6 +24,7 @@ class Renderer {
   void releaseDefaultPool();
   void resolveDepth(IDirect3DDevice9* dev);
   void drawFog(IDirect3DDevice9* dev);
+  bool computeCamera();
   void updateFrameState(float dt);
   void timingBegin(IDirect3DDevice9* dev);
   void timingEnd(IDirect3DDevice9* dev);
@@ -64,6 +65,8 @@ class Renderer {
   float m_sunDir[3] = {0.4f, 0.0f, 0.9f};  // toward the sun, world space
   float m_sunColor[3] = {1.0f, 0.9f, 0.75f};
   bool m_sunInit = false;
+  D3DMATRIX m_viewRot{};       // camera rotation (VIEW without translation)
+  float m_camPos[3] = {0, 0, 0};  // camera position, world yards
   float m_fogBase = 0.0f;
   bool m_fogBaseInit = false;
   double m_lastTime = 0.0;

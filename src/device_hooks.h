@@ -6,26 +6,47 @@
 
 namespace wa {
 
+// The client draws the world in several depth bands, each with its own viewport
+// depth range and projection (seen in a frame log, 1.12.1):
+//   world        viewport z 0.00-0.94, near 0.3, far = farclip
+//   far terrain  viewport z 0.95-0.96, near ~744, far ~2100 (the distant mountains)
+//   sky          viewport z 0.98-0.98 (flat: not a band, read as sky)
+// A band remembers the projection that was active when something was drawn into it.
+struct DepthBand {
+  float minZ = 0.f, maxZ = 0.f;
+  D3DMATRIX proj{};
+};
+
 // What the game told the device while it drew the 3D world this frame.
 // Filled by the vtable hooks below, only between RenderWorld start and end.
 struct WorldCapture {
-  bool haveView = false;
-  bool haveProj = false;
-  D3DMATRIX view{};        // last D3DTS_VIEW set during the world
-  D3DMATRIX proj{};        // last perspective D3DTS_PROJECTION set during the world
+  // camera: the client renders camera-relative. VIEW matrices alternate between
+  // identity, rotation-only and (for a few draws) the full camera transform.
+  bool haveRotation = false;
+  D3DMATRIX viewRotation{};  // last VIEW with a non-identity rotation
+  bool haveFullView = false;
+  D3DMATRIX fullView{};      // last VIEW with a real translation (absolute camera)
+
+  static constexpr int kMaxBands = 3;
+  DepthBand bands[kMaxBands];
+  int bandCount = 0;
+
   bool haveViewport = false;
-  D3DVIEWPORT9 viewport{}; // viewport of the last perspective draw setup
-  bool haveSun = false;
-  D3DVECTOR sunDirection{}; // direction the light travels (D3DLIGHT9::Direction)
+  D3DVIEWPORT9 viewport{};   // the world viewport (widest depth range seen)
+
+  bool haveSun = false;      // first directional light of the frame (the day/night sun)
+  D3DVECTOR sunDirection{};  // direction the light travels
   D3DCOLORVALUE sunDiffuse{};
   D3DCOLORVALUE sunAmbient{};
+
   bool haveFog = false;
-  D3DCOLOR fogColor = 0;
+  D3DCOLOR fogColor = 0;     // the fog colour used by most fogged draws this frame
   float fogStart = 0.f, fogEnd = 0.f;
 
   void beginFrame() {
     // keep last frame's values as a fallback; only the flags say "fresh"
-    haveView = haveProj = haveViewport = haveSun = haveFog = false;
+    haveRotation = haveFullView = haveViewport = haveSun = haveFog = false;
+    bandCount = 0;
   }
 };
 
@@ -44,11 +65,12 @@ HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s);
 // Hooks the device's vtable (idempotent; call every frame with the current device).
 void hookDevice(IDirect3DDevice9* dev);
 
+// Called by dllmain at the start/end of RenderWorld.
+void worldBegin();
+void worldEnd();
+
 // Frame log: when armed, the next world frame logs every draw call with its state.
 void armFrameLog();
-bool frameLogActive();
-void frameLogBegin();
-void frameLogEnd();
 
 // Renderer callbacks around IDirect3DDevice9::Reset.
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);

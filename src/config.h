@@ -24,8 +24,8 @@ struct Config {
   float fogMaxDistance = 600.0f; // yards; beyond this the game's own fog is the far wall
   float fogSkyDistance = 300.0f; // yards a view ray to the sky gathers fog over (0 = sky unfogged)
   float fogBrightness = 1.0f;    // the game's fog colour times this
-  float fogSunScatter = 0.6f;    // strength of the glow looking toward the sun
-  float fogSunG = 0.6f;          // Henyey-Greenstein anisotropy of that glow, 0..0.95
+  float fogSunScatter = 0.15f;   // strength of the glow looking toward the sun
+  float fogSunG = 0.5f;          // Henyey-Greenstein anisotropy of that glow, 0..0.95
   float fogHeightSmooth = 2.0f;  // seconds to follow the player's height (jumps don't pump the fog)
   uint32_t fogColorOverride = 0; // 0xRRGGBB, 0 = use the game's fog colour
 

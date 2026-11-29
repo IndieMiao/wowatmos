@@ -97,12 +97,11 @@ int __fastcall hkRenderWorld(void* self, void* /*edx*/) {
   wa::hookDevice(dev);
   pollHotkeys();
 
-  wa::g_capture.beginFrame();
-  wa::frameLogBegin();
+  wa::worldBegin();
   wa::g_inWorld = true;
   int result = oRenderWorld(self);
   wa::g_inWorld = false;
-  wa::frameLogEnd();
+  wa::worldEnd();
 
   if (!renderGuarded(dev)) {
     WA_LOG("renderer: exception, effects disabled for this session");

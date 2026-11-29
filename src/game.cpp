@@ -31,6 +31,16 @@ IDirect3DDevice9* d3dDevice() {
   return reinterpret_cast<IDirect3DDevice9*>(dev);
 }
 
+bool cameraPosition(Vec3& out) {
+  typedef uintptr_t(__fastcall* GetActiveCameraFn)();
+  const auto pGetActiveCamera = reinterpret_cast<GetActiveCameraFn>(0x4818F0);  // CGWorldFrame::GetActiveCamera
+  uintptr_t cam = pGetActiveCamera();
+  if (!valid(cam)) return false;
+  const float* p = reinterpret_cast<const float*>(cam + 0x8);  // CGCamera position
+  out = Vec3{p[0], p[1], p[2]};
+  return true;
+}
+
 bool playerPosition(Vec3& out) {
   uint64_t guid = pUnitGuid("player");
   if (guid == 0) return false;

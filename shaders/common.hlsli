@@ -1,28 +1,32 @@
 // Constant register layout shared with renderer.cpp (keep the two in sync).
 //
-// c0..c3   rows of inverse(View * Projection): clip-space point -> world (row-vector convention)
-// c4       xyz camera position (world, yards), w time in seconds
-// c5       viewport x, y, width, height (pixels)
-// c6       render target width, height, 1/width, 1/height
-// c7       viewport MinZ, MaxZ - MinZ, debug view, 0
-// c8       fog: density, falloff, base height (world z), start distance
-// c9       fog: max opacity, max distance, sky distance, sun g (HG anisotropy)
-// c10      fog colour rgb, unused
-// c11      sun direction xyz (toward the sun, normalised), sun scatter strength
-// c12      sun colour rgb, sun visibility (0 below the horizon .. 1)
+// c0..c2   rows of the inverse view rotation (view space -> world directions)
+// c3       xyz camera position (world, yards), w time in seconds
+// c4       world viewport x, y, width, height (pixels)
+// c5       depth texture width, height, 1/width, 1/height
+// c6       x debug view, y number of depth bands
+// c7       fog: density, falloff, base height (world z), start distance
+// c8       fog: max opacity, max distance, sky distance, sun g (HG anisotropy)
+// c9       fog colour rgb
+// c10      sun direction xyz (toward the sun, normalised), sun scatter strength
+// c11      sun colour rgb, sun visibility (0 below the horizon .. 1)
+// c12..c17 depth bands, two registers each:
+//            (viewport MinZ, MaxZ, proj _33, proj _43), (proj _11, _22, _31, _32)
+//          band 0 is the main world band (its projection also gives sky directions)
 
-float4 c_invViewProj[4] : register(c0);
-float4 c_camera : register(c4);
-float4 c_viewport : register(c5);
-float4 c_target : register(c6);
-float4 c_depthRange : register(c7);
-float4 c_fog0 : register(c8);
-float4 c_fog1 : register(c9);
-float4 c_fogColor : register(c10);
-float4 c_sunDir : register(c11);
-float4 c_sunColor : register(c12);
+float4 c_invViewRot[3] : register(c0);
+float4 c_camera : register(c3);
+float4 c_viewport : register(c4);
+float4 c_target : register(c5);
+float4 c_misc : register(c6);
+float4 c_fog0 : register(c7);
+float4 c_fog1 : register(c8);
+float4 c_fogColor : register(c9);
+float4 c_sunDir : register(c10);
+float4 c_sunColor : register(c11);
+float4 c_band[6] : register(c12);
 
-sampler2D s_depth : register(s0);  // INTZ copy of the game's depth, point sampled
+sampler2D s_depth : register(s0);  // INTZ depth, point sampled
 
 // Hardware depth at a screen pixel. vpos = pixel coordinates (VPOS, integer centres).
 float sampleDepth(float2 vpos) {
@@ -30,15 +34,40 @@ float sampleDepth(float2 vpos) {
   return tex2Dlod(s_depth, float4(uv, 0, 0)).r;
 }
 
-// World position of the surface at a pixel with the given hardware depth.
-float3 worldFromDepth(float2 vpos, float depth) {
+float2 pixelToNdc(float2 vpos) {
   // D3D9 maps NDC -1..1 to pixel centres 0..width (pixel i centre = 2i/W - 1)
   float2 local = (vpos - c_viewport.xy) / c_viewport.zw;
-  float4 clip;
-  clip.x = local.x * 2.0 - 1.0;
-  clip.y = 1.0 - local.y * 2.0;
-  clip.z = (depth - c_depthRange.x) / c_depthRange.y;
-  clip.w = 1.0;
-  float4 w = clip.x * c_invViewProj[0] + clip.y * c_invViewProj[1] + clip.z * c_invViewProj[2] + c_invViewProj[3];
-  return w.xyz / w.w;
+  return float2(local.x * 2.0 - 1.0, 1.0 - local.y * 2.0);
+}
+
+// View-space position of the surface at a pixel. The client draws the world in
+// depth bands (different viewport depth ranges and projections); the band whose
+// range holds the depth value decodes it. Returns false for the sky.
+bool viewFromDepth(float2 ndc, float depth, out float3 viewPos) {
+  viewPos = float3(0, 0, 0);
+  bool found = false;
+  [unroll] for (int i = 0; i < 3; ++i) {
+    float4 a = c_band[i * 2];
+    float4 b = c_band[i * 2 + 1];
+    if (!found && i < c_misc.y && depth >= a.x - 1e-5 && depth <= a.y + 1e-5) {
+      float zn = (depth - a.x) / (a.y - a.x);
+      // row-vector perspective: z_ndc = _33 + _43 / z_view
+      float zv = a.w / (zn - a.z);
+      viewPos = float3((ndc.x - b.z) * zv / b.x, (ndc.y - b.w) * zv / b.y, zv);
+      found = zv > 0.0;
+    }
+  }
+  return found;
+}
+
+// Unit view ray through a pixel (world space).
+float3 worldRay(float2 ndc) {
+  float4 b = c_band[1];
+  float3 v = float3((ndc.x - b.z) / b.x, (ndc.y - b.w) / b.y, 1.0);
+  float3 w = v.x * c_invViewRot[0].xyz + v.y * c_invViewRot[1].xyz + v.z * c_invViewRot[2].xyz;
+  return normalize(w);
+}
+
+float3 viewToWorldDir(float3 v) {
+  return v.x * c_invViewRot[0].xyz + v.y * c_invViewRot[1].xyz + v.z * c_invViewRot[2].xyz;
 }

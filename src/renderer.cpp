@@ -310,6 +310,33 @@ void Renderer::timingCollect() {
   }
 }
 
+// ---------------------------------------------------------------- camera
+// The client renders camera-relative: most VIEW matrices carry only the camera
+// rotation. The rotation comes from those; the position from a full VIEW
+// matrix when one was used this frame, else from the game's camera object.
+bool Renderer::computeCamera() {
+  const WorldCapture& c = g_capture;
+  if (!c.haveRotation) return false;
+  m_viewRot = c.viewRotation;
+  m_viewRot._41 = m_viewRot._42 = m_viewRot._43 = 0.f;
+
+  if (c.haveFullView) {
+    D3DMATRIX inv;
+    if (invert(c.fullView, inv)) {
+      m_camPos[0] = inv._41;
+      m_camPos[1] = inv._42;
+      m_camPos[2] = inv._43;
+      return true;
+    }
+  }
+  game::Vec3 p;
+  if (!game::cameraPosition(p)) return false;
+  m_camPos[0] = p.x;
+  m_camPos[1] = p.y;
+  m_camPos[2] = p.z;
+  return true;
+}
+
 // ---------------------------------------------------------------- frame state
 void Renderer::updateFrameState(float dt) {
   const WorldCapture& c = g_capture;
@@ -350,9 +377,7 @@ void Renderer::updateFrameState(float dt) {
   if (game::playerPosition(pos)) {
     targetBase = pos.z;
   } else {
-    D3DMATRIX invView;
-    if (!invert(c.view, invView)) return;
-    targetBase = invView._43 - 5.f;  // no player: 5 yards under the camera
+    targetBase = m_camPos[2] - 5.f;  // no player: 5 yards under the camera
   }
   if (!m_fogBaseInit || std::fabs(targetBase - m_fogBase) > 200.f) {
     m_fogBase = targetBase;  // first frame or teleport: jump
@@ -401,50 +426,70 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   const WorldCapture& c = g_capture;
   const D3DVIEWPORT9& vp = c.viewport;
 
-  D3DMATRIX viewProj = mul(c.view, c.proj);
-  D3DMATRIX invViewProj, invView;
-  if (!invert(viewProj, invViewProj) || !invert(c.view, invView)) return;
-
-  float consts[13][4] = {};
-  for (int r = 0; r < 4; ++r)
-    for (int k = 0; k < 4; ++k) consts[r][k] = invViewProj.m[r][k];
-  consts[4][0] = invView._41;
-  consts[4][1] = invView._42;
-  consts[4][2] = invView._43;
-  consts[4][3] = float(m_time);
-  consts[5][0] = float(vp.X);
-  consts[5][1] = float(vp.Y);
-  consts[5][2] = float(vp.Width);
-  consts[5][3] = float(vp.Height);
-  consts[6][0] = float(m_depthW);
-  consts[6][1] = float(m_depthH);
-  consts[6][2] = 1.f / float(m_depthW);
-  consts[6][3] = 1.f / float(m_depthH);
-  consts[7][0] = vp.MinZ;
-  consts[7][1] = (vp.MaxZ - vp.MinZ) > 1e-6f ? (vp.MaxZ - vp.MinZ) : 1.f;
-  consts[7][2] = float(g_cfg.debugView);
-  consts[8][0] = g_cfg.fogDensity;
-  consts[8][1] = g_cfg.fogFalloff;
-  consts[8][2] = m_fogBase + g_cfg.fogHeightOffset;
-  consts[8][3] = g_cfg.fogStartDistance;
-  consts[9][0] = clampf(g_cfg.fogMaxOpacity, 0.f, 1.f);
-  consts[9][1] = g_cfg.fogMaxDistance;
-  consts[9][2] = g_cfg.fogSkyDistance;
-  consts[9][3] = clampf(g_cfg.fogSunG, 0.f, 0.95f);
+  float consts[18][4] = {};
+  // inverse view rotation = transpose of the rotation part
+  for (int r = 0; r < 3; ++r)
+    for (int k = 0; k < 3; ++k) consts[r][k] = m_viewRot.m[k][r];
+  consts[3][0] = m_camPos[0];
+  consts[3][1] = m_camPos[1];
+  consts[3][2] = m_camPos[2];
+  consts[3][3] = float(m_time);
+  consts[4][0] = float(vp.X);
+  consts[4][1] = float(vp.Y);
+  consts[4][2] = float(vp.Width);
+  consts[4][3] = float(vp.Height);
+  consts[5][0] = float(m_depthW);
+  consts[5][1] = float(m_depthH);
+  consts[5][2] = 1.f / float(m_depthW);
+  consts[5][3] = 1.f / float(m_depthH);
+  consts[6][0] = float(g_cfg.debugView);
+  consts[7][0] = g_cfg.fogDensity;
+  consts[7][1] = g_cfg.fogFalloff;
+  consts[7][2] = m_fogBase + g_cfg.fogHeightOffset;
+  consts[7][3] = g_cfg.fogStartDistance;
+  consts[8][0] = clampf(g_cfg.fogMaxOpacity, 0.f, 1.f);
+  consts[8][1] = g_cfg.fogMaxDistance;
+  consts[8][2] = g_cfg.fogSkyDistance;
+  consts[8][3] = clampf(g_cfg.fogSunG, 0.f, 0.95f);
 
   D3DCOLOR fc = g_cfg.fogColorOverride ? g_cfg.fogColorOverride : c.fogColor;
-  consts[10][0] = float((fc >> 16) & 0xFF) / 255.f * g_cfg.fogBrightness;
-  consts[10][1] = float((fc >> 8) & 0xFF) / 255.f * g_cfg.fogBrightness;
-  consts[10][2] = float(fc & 0xFF) / 255.f * g_cfg.fogBrightness;
+  consts[9][0] = float((fc >> 16) & 0xFF) / 255.f * g_cfg.fogBrightness;
+  consts[9][1] = float((fc >> 8) & 0xFF) / 255.f * g_cfg.fogBrightness;
+  consts[9][2] = float(fc & 0xFF) / 255.f * g_cfg.fogBrightness;
 
-  consts[11][0] = m_sunDir[0];
-  consts[11][1] = m_sunDir[1];
-  consts[11][2] = m_sunDir[2];
-  consts[11][3] = g_cfg.fogSunScatter;
-  consts[12][0] = m_sunColor[0];
-  consts[12][1] = m_sunColor[1];
-  consts[12][2] = m_sunColor[2];
-  consts[12][3] = smoothstepf(-0.05f, 0.15f, m_sunDir[2]);  // sun below the horizon: no glow
+  consts[10][0] = m_sunDir[0];
+  consts[10][1] = m_sunDir[1];
+  consts[10][2] = m_sunDir[2];
+  consts[10][3] = g_cfg.fogSunScatter;
+  consts[11][0] = m_sunColor[0];
+  consts[11][1] = m_sunColor[1];
+  consts[11][2] = m_sunColor[2];
+  consts[11][3] = smoothstepf(-0.05f, 0.15f, m_sunDir[2]);  // sun below the horizon: no glow
+
+  // depth bands, the widest (the main world band) first; flat ranges (sky) are skipped
+  int order[WorldCapture::kMaxBands];
+  int n = 0;
+  for (int i = 0; i < c.bandCount; ++i)
+    if (c.bands[i].maxZ - c.bands[i].minZ > 1e-4f) order[n++] = i;
+  for (int i = 0; i < n; ++i)
+    for (int j = i + 1; j < n; ++j) {
+      const DepthBand& bi = c.bands[order[i]];
+      const DepthBand& bj = c.bands[order[j]];
+      if (bj.maxZ - bj.minZ > bi.maxZ - bi.minZ) std::swap(order[i], order[j]);
+    }
+  if (n == 0) return;
+  consts[6][1] = float(n);
+  for (int i = 0; i < n; ++i) {
+    const DepthBand& band = c.bands[order[i]];
+    consts[12 + i * 2][0] = band.minZ;
+    consts[12 + i * 2][1] = band.maxZ;
+    consts[12 + i * 2][2] = band.proj._33;
+    consts[12 + i * 2][3] = band.proj._43;
+    consts[13 + i * 2][0] = band.proj._11;
+    consts[13 + i * 2][1] = band.proj._22;
+    consts[13 + i * 2][2] = band.proj._31;
+    consts[13 + i * 2][3] = band.proj._32;
+  }
 
   const float halfPixel[4] = {-1.f / float(vp.Width), 1.f / float(vp.Height), 0.f, 0.f};
 
@@ -452,7 +497,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetVertexShader(m_vs);
   dev->SetPixelShader(m_fogPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
-  dev->SetPixelShaderConstantF(0, &consts[0][0], 13);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 18);
   dev->SetFVF(D3DFVF_XYZ);
 
   dev->SetTexture(0, m_depthTex);
@@ -512,12 +557,12 @@ void Renderer::render(IDirect3DDevice9* dev) {
   if (!c.haveViewport && SUCCEEDED(dev->GetViewport(&c.viewport))) c.haveViewport = true;
   // We need this frame's camera; without it (loading screen, a client path that
   // doesn't use SetTransform) we draw nothing, and say so once in the log.
-  if (!c.haveView || !c.haveProj || !c.haveViewport) {
+  if (!computeCamera() || !c.haveViewport || c.bandCount == 0) {
     static int s_warned = 0;
     if (s_warned < 3) {
       ++s_warned;
-      WA_LOG("renderer: no camera this frame (view=%d proj=%d viewport=%d), skipping", c.haveView, c.haveProj,
-             c.haveViewport);
+      WA_LOG("renderer: no camera this frame (rotation=%d fullView=%d viewport=%d bands=%d), skipping",
+             c.haveRotation, c.haveFullView, c.haveViewport, c.bandCount);
     }
     return;
   }

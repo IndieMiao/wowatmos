@@ -53,6 +53,55 @@ DrawIndexedPrimitiveFn oDrawIndexedPrimitive = nullptr;
 DrawPrimitiveUPFn oDrawPrimitiveUP = nullptr;
 DrawIndexedPrimitiveUPFn oDrawIndexedPrimitiveUP = nullptr;
 
+// ---- device state mirrored from the game's calls (persists across frames)
+D3DMATRIX g_curProj{};
+bool g_curProjPersp = false;
+D3DVIEWPORT9 g_curViewport{};
+bool g_bandDirty = true;
+bool g_fogEnable = false;
+D3DCOLOR g_curFogColor = 0;
+
+// fog colour tally for this frame: the colour most fogged draws use wins
+struct FogTally {
+  D3DCOLOR color;
+  int count;
+};
+FogTally g_fogTally[4];
+int g_fogTallyN = 0;
+
+bool isIdentity3x3(const D3DMATRIX& m) {
+  const float e = 1e-4f;
+  return std::fabs(m._11 - 1.f) < e && std::fabs(m._22 - 1.f) < e && std::fabs(m._33 - 1.f) < e &&
+         std::fabs(m._12) < e && std::fabs(m._13) < e && std::fabs(m._21) < e && std::fabs(m._23) < e &&
+         std::fabs(m._31) < e && std::fabs(m._32) < e;
+}
+
+// Called on every draw inside the world: ties the current projection to the
+// current viewport depth range, and counts the fog colour.
+void noteWorldDraw() {
+  WorldCapture& c = g_capture;
+  if (g_bandDirty && g_curProjPersp) {
+    g_bandDirty = false;
+    float lo = g_curViewport.MinZ, hi = g_curViewport.MaxZ;
+    int i = 0;
+    for (; i < c.bandCount; ++i)
+      if (std::fabs(c.bands[i].minZ - lo) < 1e-4f && std::fabs(c.bands[i].maxZ - hi) < 1e-4f) break;
+    if (i == c.bandCount && c.bandCount < WorldCapture::kMaxBands) ++c.bandCount;
+    if (i < c.bandCount) {
+      c.bands[i].minZ = lo;
+      c.bands[i].maxZ = hi;
+      c.bands[i].proj = g_curProj;
+    }
+  }
+  if (g_fogEnable && g_curFogColor != 0) {
+    int i = 0;
+    for (; i < g_fogTallyN; ++i)
+      if (g_fogTally[i].color == g_curFogColor) break;
+    if (i == g_fogTallyN && g_fogTallyN < 4) g_fogTally[g_fogTallyN++] = {g_curFogColor, 0};
+    if (i < g_fogTallyN) ++g_fogTally[i].count;
+  }
+}
+
 float dwordToFloat(DWORD v) {
   float f;
   std::memcpy(&f, &v, sizeof f);
@@ -153,13 +202,19 @@ HRESULT STDMETHODCALLTYPE hkClear(IDirect3DDevice9* self, DWORD n, const D3DRECT
 }
 
 HRESULT STDMETHODCALLTYPE hkSetTransform(IDirect3DDevice9* self, D3DTRANSFORMSTATETYPE t, const D3DMATRIX* m) {
+  if (t == D3DTS_PROJECTION && m && !g_internal) {
+    g_curProj = *m;
+    g_curProjPersp = isPerspective(*m);
+    g_bandDirty = true;
+  }
   if (g_inWorld && !g_internal && m) {
-    if (t == D3DTS_VIEW) {
-      g_capture.view = *m;
-      g_capture.haveView = true;
-    } else if (t == D3DTS_PROJECTION && isPerspective(*m)) {
-      g_capture.proj = *m;
-      g_capture.haveProj = true;
+    if (t == D3DTS_VIEW && !isIdentity3x3(*m)) {
+      g_capture.viewRotation = *m;
+      g_capture.haveRotation = true;
+      if (std::fabs(m->_41) + std::fabs(m->_42) + std::fabs(m->_43) > 1.f) {
+        g_capture.fullView = *m;
+        g_capture.haveFullView = true;
+      }
     }
     if (g_logActive && (t == D3DTS_VIEW || t == D3DTS_PROJECTION)) {
       logMatrix(t == D3DTS_VIEW ? "SetTransform VIEW" : "SetTransform PROJECTION", *m);
@@ -169,9 +224,16 @@ HRESULT STDMETHODCALLTYPE hkSetTransform(IDirect3DDevice9* self, D3DTRANSFORMSTA
 }
 
 HRESULT STDMETHODCALLTYPE hkSetViewport(IDirect3DDevice9* self, const D3DVIEWPORT9* vp) {
+  if (vp && !g_internal) {
+    g_curViewport = *vp;
+    g_bandDirty = true;
+  }
   if (g_inWorld && !g_internal && vp) {
-    g_capture.viewport = *vp;
-    g_capture.haveViewport = true;
+    // the world viewport is the one with the widest depth range (0 - 0.94)
+    if (!g_capture.haveViewport || (vp->MaxZ - vp->MinZ) > (g_capture.viewport.MaxZ - g_capture.viewport.MinZ)) {
+      g_capture.viewport = *vp;
+      g_capture.haveViewport = true;
+    }
     if (g_logActive) WA_LOG("SetViewport %lu,%lu %lux%lu z%.2f-%.2f", vp->X, vp->Y, vp->Width, vp->Height, vp->MinZ, vp->MaxZ);
   }
   return oSetViewport(self, vp);
@@ -179,7 +241,9 @@ HRESULT STDMETHODCALLTYPE hkSetViewport(IDirect3DDevice9* self, const D3DVIEWPOR
 
 HRESULT STDMETHODCALLTYPE hkSetLight(IDirect3DDevice9* self, DWORD idx, const D3DLIGHT9* l) {
   if (g_inWorld && !g_internal && l) {
-    if (l->Type == D3DLIGHT_DIRECTIONAL) {
+    // the first directional light of the frame is the day/night sun; later
+    // ones are per-model lights with their own directions
+    if (l->Type == D3DLIGHT_DIRECTIONAL && !g_capture.haveSun) {
       g_capture.sunDirection = l->Direction;
       g_capture.sunDiffuse = l->Diffuse;
       g_capture.sunAmbient = l->Ambient;
@@ -195,14 +259,16 @@ HRESULT STDMETHODCALLTYPE hkSetLight(IDirect3DDevice9* self, DWORD idx, const D3
 }
 
 HRESULT STDMETHODCALLTYPE hkSetRenderState(IDirect3DDevice9* self, D3DRENDERSTATETYPE s, DWORD v) {
-  if (g_inWorld && !g_internal) {
+  if (!g_internal) {
     switch (s) {
-      case D3DRS_FOGCOLOR:
-        g_capture.fogColor = v;
-        g_capture.haveFog = true;
+      case D3DRS_FOGCOLOR: g_curFogColor = v; break;
+      case D3DRS_FOGENABLE: g_fogEnable = v != 0; break;
+      case D3DRS_FOGSTART:
+        if (g_inWorld) g_capture.fogStart = dwordToFloat(v);
         break;
-      case D3DRS_FOGSTART: g_capture.fogStart = dwordToFloat(v); break;
-      case D3DRS_FOGEND: g_capture.fogEnd = dwordToFloat(v); break;
+      case D3DRS_FOGEND:
+        if (g_inWorld) g_capture.fogEnd = dwordToFloat(v);
+        break;
       default: break;
     }
   }
@@ -210,18 +276,21 @@ HRESULT STDMETHODCALLTYPE hkSetRenderState(IDirect3DDevice9* self, D3DRENDERSTAT
 }
 
 HRESULT STDMETHODCALLTYPE hkDrawPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT start, UINT prims) {
+  if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DP", t, prims, 0);
   return oDrawPrimitive(self, t, start, prims);
 }
 
 HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, INT base, UINT minIdx,
                                                  UINT nv, UINT start, UINT prims) {
+  if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DIP", t, prims, nv);
   return oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
 }
 
 HRESULT STDMETHODCALLTYPE hkDrawPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT prims, const void* data,
                                             UINT stride) {
+  if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DPUP", t, prims, 0);
   return oDrawPrimitiveUP(self, t, prims, data, stride);
 }
@@ -229,6 +298,7 @@ HRESULT STDMETHODCALLTYPE hkDrawPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVE
 HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT minIdx, UINT nv,
                                                    UINT prims, const void* idx, D3DFORMAT fmt, const void* data,
                                                    UINT stride) {
+  if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DIPUP", t, prims, nv);
   return oDrawIndexedPrimitiveUP(self, t, minIdx, nv, prims, idx, fmt, data, stride);
 }
@@ -291,30 +361,47 @@ HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s) {
 }
 
 void armFrameLog() { g_logArmed = true; }
-bool frameLogActive() { return g_logActive; }
 
-void frameLogBegin() {
-  if (!g_logArmed) return;
-  g_logArmed = false;
-  g_logActive = true;
-  g_logDraws = 0;
-  WA_LOG("==== frame log begin (RenderWorld) ====");
+void worldBegin() {
+  g_capture.beginFrame();
+  g_fogTallyN = 0;
+  g_bandDirty = true;  // the first draw re-registers the current band
+  if (g_logArmed) {
+    g_logArmed = false;
+    g_logActive = true;
+    g_logDraws = 0;
+    WA_LOG("==== frame log begin (RenderWorld) ====");
+  }
 }
 
-void frameLogEnd() {
+void worldEnd() {
+  WorldCapture& c = g_capture;
+  int best = -1;
+  for (int i = 0; i < g_fogTallyN; ++i)
+    if (best < 0 || g_fogTally[i].count > g_fogTally[best].count) best = i;
+  if (best >= 0) {
+    c.fogColor = g_fogTally[best].color;
+    c.haveFog = true;
+  }
+
   if (!g_logActive) return;
   g_logActive = false;
   WA_LOG("==== frame log end: %d draws inside RenderWorld ====", g_logDraws);
-  const WorldCapture& c = g_capture;
-  WA_LOG("capture: view=%d proj=%d viewport=%d sun=%d fog=%d", c.haveView, c.haveProj, c.haveViewport, c.haveSun,
-         c.haveFog);
-  logMatrix("captured VIEW", c.view);
-  logMatrix("captured PROJECTION", c.proj);
-  WA_LOG("  viewport %lu,%lu %lux%lu z%.2f-%.2f", c.viewport.X, c.viewport.Y, c.viewport.Width, c.viewport.Height,
+  WA_LOG("capture: rotation=%d fullView=%d viewport=%d sun=%d fog=%d bands=%d", c.haveRotation, c.haveFullView,
+         c.haveViewport, c.haveSun, c.haveFog, c.bandCount);
+  logMatrix("view rotation", c.viewRotation);
+  logMatrix("full view", c.fullView);
+  for (int i = 0; i < c.bandCount; ++i) {
+    WA_LOG("  band %d: z %.4f-%.4f", i, c.bands[i].minZ, c.bands[i].maxZ);
+    logMatrix("    projection", c.bands[i].proj);
+  }
+  WA_LOG("  viewport %lu,%lu %lux%lu z%.4f-%.4f", c.viewport.X, c.viewport.Y, c.viewport.Width, c.viewport.Height,
          c.viewport.MinZ, c.viewport.MaxZ);
   WA_LOG("  sun dir (%.3f %.3f %.3f) diffuse (%.2f %.2f %.2f)", c.sunDirection.x, c.sunDirection.y,
          c.sunDirection.z, c.sunDiffuse.r, c.sunDiffuse.g, c.sunDiffuse.b);
-  WA_LOG("  fog color %08lX start %.1f end %.1f", c.fogColor, c.fogStart, c.fogEnd);
+  for (int i = 0; i < g_fogTallyN; ++i)
+    WA_LOG("  fog colour %08lX used by %d draws", g_fogTally[i].color, g_fogTally[i].count);
+  WA_LOG("  fog start %.1f end %.1f", c.fogStart, c.fogEnd);
 }
 
 }  // namespace wa

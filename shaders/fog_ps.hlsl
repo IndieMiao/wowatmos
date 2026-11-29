@@ -6,7 +6,7 @@
 
 #include "common.hlsli"
 
-// Henyey-Greenstein phase function, normalised so it averages 1 over the sphere.
+// Henyey-Greenstein phase function, scaled so it averages 1 over the sphere.
 float phaseHG(float cosTheta, float g) {
   float g2 = g * g;
   float denom = max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4);
@@ -29,19 +29,31 @@ float opticalDepth(float3 p0, float3 dir, float len) {
 
 float4 main(float2 vpos : VPOS) : COLOR0 {
   float depth = sampleDepth(vpos);
-  bool sky = depth >= 0.99999;
+  float2 ndc = pixelToNdc(vpos);
+
+  float3 viewPos;
+  bool surface = viewFromDepth(ndc, depth, viewPos);
+  bool sky = !surface;
 
   float3 cam = c_camera.xyz;
-  // for the sky take the point on the far plane just for the direction
-  float3 p = worldFromDepth(vpos, sky ? 0.999 : depth);
-  float3 toP = p - cam;
-  float dist = length(toP);
-  float3 dir = toP / max(dist, 1e-4);
+  float dist;
+  float3 dir;
+  float3 p;
+  if (surface) {
+    float3 rel = viewToWorldDir(viewPos);
+    dist = length(rel);
+    dir = rel / max(dist, 1e-4);
+    p = cam + rel;
+  } else {
+    dir = worldRay(ndc);
+    dist = 100000.0;
+    p = cam + dir * 1000.0;
+  }
 
-  float debugView = c_depthRange.z;
+  float debugView = c_misc.x;
   if (debugView > 0.5 && debugView < 1.5) {
-    // 1: linear depth, white = 200 yards
-    float v = sky ? 1.0 : saturate(dist / 200.0);
+    // 1: distance, white = 600 yards or sky
+    float v = sky ? 1.0 : saturate(dist / 600.0);
     return float4(v, v, v, 1.0);
   }
   if (debugView > 1.5 && debugView < 2.5) {
@@ -49,7 +61,8 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
     // If this slides when the camera turns, the reconstruction is wrong.
     if (sky) return float4(0.1, 0.1, 0.2, 1.0);
     float3 g = abs(frac(p / 10.0 + 0.5) - 0.5) * 10.0;  // yards to the nearest line
-    float3 grid = 1.0 - saturate(g / 0.15);
+    float lineWidth = 0.05 + dist * 0.002;               // wider far away so it stays visible
+    float3 grid = 1.0 - saturate(g / lineWidth);
     return float4(grid.x, grid.y, frac(p.z / 50.0) * 0.5 + grid.z * 0.5, 1.0);
   }
 

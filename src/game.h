@@ -20,6 +20,9 @@ constexpr uintptr_t kRenderWorld = 0x482D70;
 // The game's D3D9 device, or null before the device exists / after it is destroyed.
 IDirect3DDevice9* d3dDevice();
 
+// The active camera's position (yards, world space); false when there is none.
+bool cameraPosition(Vec3& out);
+
 // The player character's position (yards, z up); false when not in world.
 bool playerPosition(Vec3& out);
 
