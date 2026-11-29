@@ -76,6 +76,11 @@ void armFrameLog();
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);
 void setResetCallback(ResetCallback cb);
 
+// Called once per frame right before the first world draw that follows the sky
+// dome: the render target then holds the whole sky and nothing in front of it.
+using SkyCallback = void (*)(IDirect3DDevice9* dev);
+void setSkyCallback(SkyCallback cb);
+
 bool isPerspective(const D3DMATRIX& m);
 
 }  // namespace wa

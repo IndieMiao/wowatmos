@@ -226,7 +226,38 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
   return true;
 }
 
+void Renderer::captureSky(IDirect3DDevice9* dev) {
+  m_skyValid = false;
+  if (!g_cfg.enabled || !g_cfg.fogEnabled || g_cfg.fogSkyColor <= 0.f || dev != m_dev || m_failed) return;
+  IDirect3DSurface9* rt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+  D3DSURFACE_DESC desc{};
+  rt->GetDesc(&desc);
+  UINT w = (desc.Width + 1) / 2, h = (desc.Height + 1) / 2;
+  if (!m_skyTex || w != m_skyW || h != m_skyH) {
+    safeRelease(m_skySurf);
+    safeRelease(m_skyTex);
+    if (FAILED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &m_skyTex,
+                                  nullptr)) ||
+        FAILED(m_skyTex->GetSurfaceLevel(0, &m_skySurf))) {
+      WA_LOG("renderer: sky copy texture %ux%u failed", w, h);
+      safeRelease(m_skyTex);
+      rt->Release();
+      return;
+    }
+    m_skyW = w;
+    m_skyH = h;
+    WA_LOG("renderer: sky copy %ux%u", w, h);
+  }
+  m_skyValid = SUCCEEDED(dev->StretchRect(rt, nullptr, m_skySurf, nullptr, D3DTEXF_LINEAR));
+  rt->Release();
+}
+
 void Renderer::releaseDefaultPool() {
+  safeRelease(m_skySurf);
+  safeRelease(m_skyTex);
+  m_skyW = m_skyH = 0;
+  m_skyValid = false;
   setDepthSubstitute(nullptr, nullptr);
   if (m_gameDepth) {
     // swap mode: put the game's own depth buffer back before ours goes away
@@ -426,7 +457,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   const WorldCapture& c = g_capture;
   const D3DVIEWPORT9& vp = c.viewport;
 
-  float consts[19][4] = {};
+  float consts[20][4] = {};
   // inverse view rotation = transpose of the rotation part
   for (int r = 0; r < 3; ++r)
     for (int k = 0; k < 3; ++k) consts[r][k] = m_viewRot.m[k][r];
@@ -456,6 +487,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[9][0] = float((fc >> 16) & 0xFF) / 255.f * g_cfg.fogBrightness;
   consts[9][1] = float((fc >> 8) & 0xFF) / 255.f * g_cfg.fogBrightness;
   consts[9][2] = float(fc & 0xFF) / 255.f * g_cfg.fogBrightness;
+
+  consts[19][0] = m_skyValid ? clampf(g_cfg.fogSkyColor, 0.f, 1.f) : 0.f;
+  consts[19][1] = m_skyW ? 1.f / float(m_skyW) : 0.f;
+  consts[19][2] = m_skyH ? 1.f / float(m_skyH) : 0.f;
 
   consts[18][0] = g_cfg.fog2Density;
   consts[18][1] = g_cfg.fog2Falloff;
@@ -515,7 +550,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetVertexShader(m_vs);
   dev->SetPixelShader(m_fogPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
-  dev->SetPixelShaderConstantF(0, &consts[0][0], 19);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 20);
   dev->SetFVF(D3DFVF_XYZ);
 
   dev->SetTexture(0, m_depthTex);
@@ -525,6 +560,14 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
   dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
   dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+
+  dev->SetTexture(1, m_skyValid ? m_skyTex : nullptr);
+  dev->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+  dev->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+  dev->SetSamplerState(1, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  dev->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(1, D3DSAMP_SRGBTEXTURE, FALSE);
 
   const bool debug = g_cfg.debugView != 0;
   dev->SetRenderState(D3DRS_ZENABLE, FALSE);
@@ -609,6 +652,7 @@ void Renderer::render(IDirect3DDevice9* dev) {
   timingEnd(dev);
   m_stateBlock->Apply();
   g_internal = false;
+  m_skyValid = false;  // next frame must capture again
 
   m_cpuMsSum += (nowSeconds() - t) * 1000.0;
   ++m_cpuSamples;

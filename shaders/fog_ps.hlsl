@@ -83,7 +83,23 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float cosTheta = dot(dir, c_sunDir.xyz);
   float sunPhase = phaseHG(cosTheta, c_fog1.w);
   float3 sunLight = c_sunColor.rgb * (c_sunDir.w * c_sunColor.w * sunPhase);
-  float3 inscatter = c_fogColor.rgb + sunLight;
+  // The fog's base colour is the sky right behind the pixel (a soft 5-tap
+  // average of the sky copy), so distant terrain fades into the sky it stands
+  // against; the game's single fog colour is the fallback.
+  float3 baseColor = c_fogColor.rgb;
+  if (c_sky.x > 0.0) {
+    float2 uv = (vpos + 0.5) * c_target.zw;
+    float2 o = c_sky.yz * 3.0;
+    float3 skyCol = tex2Dlod(s_sky, float4(uv, 0, 0)).rgb * 0.4 +
+                    (tex2Dlod(s_sky, float4(uv + float2(o.x, o.y), 0, 0)).rgb +
+                     tex2Dlod(s_sky, float4(uv + float2(-o.x, o.y), 0, 0)).rgb +
+                     tex2Dlod(s_sky, float4(uv + float2(o.x, -o.y), 0, 0)).rgb +
+                     tex2Dlod(s_sky, float4(uv + float2(-o.x, -o.y), 0, 0)).rgb) * 0.15;
+    baseColor = lerp(baseColor, skyCol, c_sky.x);
+    // the sky copy already holds the sun's glow; don't add ours on top twice
+    sunLight *= 1.0 - c_sky.x * 0.7;
+  }
+  float3 inscatter = baseColor + sunLight;
 
   if (debugView > 2.5 && debugView < 3.5) return float4(opacity, opacity, opacity, 1.0);
   if (debugView > 3.5 && debugView < 4.5) return float4(sunLight * opacity, 1.0);

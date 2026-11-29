@@ -123,6 +123,7 @@ void __fastcall hkReleaseD3dResources(void* self, void* /*edx*/, int flag) {
 }
 
 void onReset(IDirect3DDevice9* dev, bool after, HRESULT hr) { wa::g_renderer.onReset(dev, after, hr); }
+void onSky(IDirect3DDevice9* dev) { wa::g_renderer.captureSky(dev); }
 
 // ---------------------------------------------------------------- attach
 std::string exeDir() {
@@ -161,6 +162,7 @@ bool install() {
     return false;
   }
   wa::setResetCallback(&onReset);
+  wa::setSkyCallback(&onSky);
   WA_LOG("hooks installed (RenderWorld 0x%08X, ReleaseD3dResources 0x%08X)", (unsigned)wa::game::kRenderWorld,
          (unsigned)kReleaseD3dResources);
   return true;
