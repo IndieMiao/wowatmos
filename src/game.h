@@ -1,0 +1,32 @@
+#pragma once
+
+#include <cstdint>
+
+struct IDirect3DDevice9;
+
+// Everything that touches WoW.exe 1.12.1 (build 5875) memory or functions.
+// Addresses come from UnitXP_SP3 (D:\tw\src\UnitXP_SP3\Vanilla1121_functions.cpp),
+// where they are in daily use. This DLL only READS game memory.
+namespace wa::game {
+
+struct Vec3 {
+  float x, y, z;
+};
+
+// CGWorldFrame::RenderWorld: draws the whole 3D world (sky, terrain, buildings,
+// models, particles). The UI is drawn after it returns.
+constexpr uintptr_t kRenderWorld = 0x482D70;
+
+// The game's D3D9 device, or null before the device exists / after it is destroyed.
+IDirect3DDevice9* d3dDevice();
+
+// The player character's position (yards, z up); false when not in world.
+bool playerPosition(Vec3& out);
+
+// The game window is the foreground window (hotkeys only then).
+bool inForeground();
+
+// Checks the build of the running WoW.exe; everything above assumes 5875.
+bool isSupportedClient();
+
+}  // namespace wa::game

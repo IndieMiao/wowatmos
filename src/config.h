@@ -1,0 +1,49 @@
+#pragma once
+
+#include <cstdint>
+
+namespace wa {
+
+// All tunables. Loaded from wowatmos.ini (next to WoW.exe); F11 reloads.
+// Defaults here are used for anything missing from the file.
+struct Config {
+  // [general]
+  bool enabled = true;
+  bool hotkeys = true;
+
+  // [depth]
+  int depthMode = 0;  // 0 = RESZ resolve into an INTZ texture (works with MSAA)
+
+  // [fog]  exponential height fog (UE5 style, analytic integral)
+  bool fogEnabled = true;
+  float fogDensity = 0.004f;     // extinction per yard at the base height (0.004: 200 yd lets 45% through)
+  float fogFalloff = 0.05f;      // 1/yards: density divides by e every 1/falloff yards up (0.05 = 20 yd)
+  float fogHeightOffset = -5.0f; // yards: base height relative to the (smoothed) player feet
+  float fogStartDistance = 5.0f; // yards from the camera before fog starts to accumulate
+  float fogMaxOpacity = 0.85f;   // 0..1 cap so far terrain never vanishes completely
+  float fogMaxDistance = 600.0f; // yards; beyond this the game's own fog is the far wall
+  float fogSkyDistance = 300.0f; // yards a view ray to the sky gathers fog over (0 = sky unfogged)
+  float fogBrightness = 1.0f;    // the game's fog colour times this
+  float fogSunScatter = 0.6f;    // strength of the glow looking toward the sun
+  float fogSunG = 0.6f;          // Henyey-Greenstein anisotropy of that glow, 0..0.95
+  float fogHeightSmooth = 2.0f;  // seconds to follow the player's height (jumps don't pump the fog)
+  uint32_t fogColorOverride = 0; // 0xRRGGBB, 0 = use the game's fog colour
+
+  // [sun]
+  int sunSource = 0;          // 0 = the game's directional light, 1 = fixed below
+  float sunAzimuth = 135.0f;  // degrees, for sunSource = 1
+  float sunElevation = 35.0f; // degrees, for sunSource = 1
+  float sunSmooth = 1.0f;     // seconds the sun direction takes to follow a change
+
+  // [debug]
+  int debugView = 0;          // 0 off, 1 linear depth, 2 world grid, 3 fog opacity, 4 sun glow only
+  bool timing = true;         // log GPU time of our passes every 10 seconds
+};
+
+extern Config g_cfg;
+
+// Reads the ini (creating it with the defaults when missing). Returns false
+// when the file could not be read or written.
+bool loadConfig(const char* path);
+
+}  // namespace wa

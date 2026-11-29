@@ -1,0 +1,148 @@
+#include "config.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+
+#include "log.h"
+
+namespace wa {
+
+Config g_cfg;
+
+namespace {
+
+enum class Kind { Bool, Int, Float, Hex };
+
+struct Entry {
+  const char* section;
+  const char* key;
+  Kind kind;
+  void* ptr;
+  const char* comment;
+};
+
+// The single list of ini keys: used both to read the file and to write the
+// default one, so the two can't drift apart.
+#define E(sec, key, kind, field, comment) {sec, key, Kind::kind, &g_cfg.field, comment}
+static const Entry kEntries[] = {
+  E("general", "enabled", Bool, enabled, "1 = all effects on. Ctrl+F11 toggles it in game"),
+  E("general", "hotkeys", Bool, hotkeys, "1 = F11 reload ini, Ctrl+F11 toggle all, Shift+F11 next debug view, Ctrl+F12 frame log"),
+
+  E("depth", "mode", Int, depthMode, "0 = resolve the game's depth (RESZ) into a readable INTZ texture; works with MSAA"),
+
+  E("fog", "enabled", Bool, fogEnabled, "exponential height fog"),
+  E("fog", "density", Float, fogDensity, "extinction per yard at the base height. 0.004 lets 45% through over 200 yards"),
+  E("fog", "falloff", Float, fogFalloff, "1/yards: thins by e every 1/falloff yards up (0.05 = every 20 yards)"),
+  E("fog", "heightOffset", Float, fogHeightOffset, "yards: base height relative to your character's (smoothed) feet"),
+  E("fog", "startDistance", Float, fogStartDistance, "yards from the camera before fog accumulates"),
+  E("fog", "maxOpacity", Float, fogMaxOpacity, "0..1: the fog never hides more than this"),
+  E("fog", "maxDistance", Float, fogMaxDistance, "yards; past this the game's own fog is the far wall"),
+  E("fog", "skyDistance", Float, fogSkyDistance, "yards a line of sight to the sky gathers fog over; 0 = sky unfogged"),
+  E("fog", "brightness", Float, fogBrightness, "the game's fog colour times this"),
+  E("fog", "sunScatter", Float, fogSunScatter, "glow of the fog looking toward the sun"),
+  E("fog", "sunG", Float, fogSunG, "0..0.95: how tight that glow is around the sun"),
+  E("fog", "heightSmooth", Float, fogHeightSmooth, "seconds the fog base takes to follow your height"),
+  E("fog", "colorOverride", Hex, fogColorOverride, "0xRRGGBB; 0 = the game's fog colour for the zone and time"),
+
+  E("sun", "source", Int, sunSource, "0 = the game's own sun light, 1 = fixed azimuth/elevation below"),
+  E("sun", "azimuth", Float, sunAzimuth, "degrees, for source = 1"),
+  E("sun", "elevation", Float, sunElevation, "degrees, for source = 1"),
+  E("sun", "smooth", Float, sunSmooth, "seconds the sun direction takes to follow a change"),
+
+  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow"),
+  E("debug", "timing", Bool, timing, "1 = log the GPU time of the passes every 10 seconds"),
+};
+#undef E
+
+std::string trim(const std::string& s) {
+  size_t a = s.find_first_not_of(" \t\r\n");
+  if (a == std::string::npos) return "";
+  size_t b = s.find_last_not_of(" \t\r\n");
+  return s.substr(a, b - a + 1);
+}
+
+void assign(const Entry& e, const std::string& v) {
+  switch (e.kind) {
+    case Kind::Bool: *static_cast<bool*>(e.ptr) = std::atoi(v.c_str()) != 0; break;
+    case Kind::Int: *static_cast<int*>(e.ptr) = std::atoi(v.c_str()); break;
+    case Kind::Float: *static_cast<float*>(e.ptr) = static_cast<float>(std::atof(v.c_str())); break;
+    case Kind::Hex: *static_cast<uint32_t*>(e.ptr) = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 0)); break;
+  }
+}
+
+void formatValue(const Entry& e, char* buf, size_t n) {
+  switch (e.kind) {
+    case Kind::Bool: std::snprintf(buf, n, "%d", *static_cast<bool*>(e.ptr) ? 1 : 0); break;
+    case Kind::Int: std::snprintf(buf, n, "%d", *static_cast<int*>(e.ptr)); break;
+    case Kind::Float: std::snprintf(buf, n, "%g", *static_cast<float*>(e.ptr)); break;
+    case Kind::Hex: std::snprintf(buf, n, "0x%06X", *static_cast<uint32_t*>(e.ptr)); break;
+  }
+}
+
+bool writeDefaults(const char* path) {
+  FILE* f = std::fopen(path, "w");
+  if (!f) return false;
+  std::fprintf(f, "; wowatmos: height fog, volumetric fog and sun shadows for the 1.12.1 client.\n");
+  std::fprintf(f, "; Lives next to WoW.exe. F11 reloads this file in game (with hotkeys = 1).\n");
+  const char* section = "";
+  for (const Entry& e : kEntries) {
+    if (std::strcmp(section, e.section) != 0) {
+      section = e.section;
+      std::fprintf(f, "\n[%s]\n", section);
+    }
+    char val[32];
+    formatValue(e, val, sizeof val);
+    std::fprintf(f, "%-14s = %-10s ; %s\n", e.key, val, e.comment);
+  }
+  std::fclose(f);
+  return true;
+}
+
+}  // namespace
+
+bool loadConfig(const char* path) {
+  g_cfg = Config{};  // start from defaults so removed keys fall back
+
+  FILE* f = std::fopen(path, "r");
+  if (!f) {
+    WA_LOG("config: %s not found, writing defaults", path);
+    return writeDefaults(path);
+  }
+
+  std::unordered_map<std::string, const Entry*> lookup;
+  for (const Entry& e : kEntries) lookup[std::string(e.section) + "." + e.key] = &e;
+
+  char line[512];
+  std::string section;
+  int lineNo = 0;
+  while (std::fgets(line, sizeof line, f)) {
+    ++lineNo;
+    std::string s = line;
+    size_t semi = s.find(';');
+    if (semi != std::string::npos) s.resize(semi);
+    s = trim(s);
+    if (s.empty()) continue;
+    if (s.front() == '[' && s.back() == ']') {
+      section = trim(s.substr(1, s.size() - 2));
+      continue;
+    }
+    size_t eq = s.find('=');
+    if (eq == std::string::npos) continue;
+    std::string key = trim(s.substr(0, eq));
+    std::string val = trim(s.substr(eq + 1));
+    auto it = lookup.find(section + "." + key);
+    if (it == lookup.end()) {
+      WA_LOG("config: line %d: unknown key [%s] %s", lineNo, section.c_str(), key.c_str());
+      continue;
+    }
+    assign(*it->second, val);
+  }
+  std::fclose(f);
+  WA_LOG("config: loaded %s", path);
+  return true;
+}
+
+}  // namespace wa

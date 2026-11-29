@@ -1,0 +1,67 @@
+#include "game.h"
+
+#include <windows.h>
+
+#include "log.h"
+
+namespace wa::game {
+
+namespace {
+
+// Pointers stored by the game are aligned; odd values are tagged/invalid
+// (the same check UnitXP_SP3 uses).
+inline bool valid(uintptr_t p) { return p != 0 && (p & 1) == 0; }
+
+typedef uint64_t(__fastcall* UnitGuidFn)(const char* unitId);
+typedef uintptr_t(__fastcall* ObjectByGuidFn)(uint64_t guid);
+typedef Vec3*(__thiscall* UnitGetPositionFn)(uintptr_t unit, Vec3* out);
+
+const auto pUnitGuid = reinterpret_cast<UnitGuidFn>(0x515970);
+const auto pObjectByGuid = reinterpret_cast<ObjectByGuidFn>(0x464870);
+constexpr uintptr_t kGxDevicePtr = 0xC0ED38;  // CGxDevice*
+constexpr uintptr_t kGxD3dDeviceOff = 0x38A8;  // CGxDeviceD3d::m_d3dDevice
+
+}  // namespace
+
+IDirect3DDevice9* d3dDevice() {
+  uintptr_t gx = *reinterpret_cast<uintptr_t*>(kGxDevicePtr);
+  if (!valid(gx)) return nullptr;
+  uintptr_t dev = *reinterpret_cast<uintptr_t*>(gx + kGxD3dDeviceOff);
+  if (!valid(dev)) return nullptr;
+  return reinterpret_cast<IDirect3DDevice9*>(dev);
+}
+
+bool playerPosition(Vec3& out) {
+  uint64_t guid = pUnitGuid("player");
+  if (guid == 0) return false;
+  uintptr_t unit = pObjectByGuid(guid);
+  if (!valid(unit)) return false;
+  uintptr_t vtbl = *reinterpret_cast<uintptr_t*>(unit);
+  if (!valid(vtbl)) return false;
+  uintptr_t fn = *reinterpret_cast<uintptr_t*>(vtbl + 0x14);  // CGUnit::GetPosition
+  if (!valid(fn)) return false;
+  Vec3 p{};
+  reinterpret_cast<UnitGetPositionFn>(fn)(unit, &p);
+  out = p;
+  return true;
+}
+
+bool inForeground() {
+  HWND fg = GetForegroundWindow();
+  if (!fg) return false;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(fg, &pid);
+  return pid == GetCurrentProcessId();
+}
+
+bool isSupportedClient() {
+  // RenderWorld must start with a normal prologue (push ebp) or with the jump
+  // another hook DLL (UnitXP_SP3 hooks the same function) put there. Anything
+  // else means a different WoW.exe build, where none of our addresses hold.
+  uint8_t b = *reinterpret_cast<uint8_t*>(kRenderWorld);
+  bool ok = b == 0x55 || b == 0xE9;
+  WA_LOG("game: RenderWorld first byte 0x%02X -> %s", b, ok ? "ok" : "unknown client build");
+  return ok;
+}
+
+}  // namespace wa::game
