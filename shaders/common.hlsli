@@ -11,7 +11,7 @@
 // c10      sun direction xyz (toward the sun, normalised), sun scatter strength
 // c11      sun colour rgb, sun visibility (0 below the horizon .. 1)
 // c18      second fog layer: density, falloff, base height (world z), 0
-// c19      sky colour weight (0 = no sky copy this frame), 1/sky width, 1/sky height
+// c19      sky colour weight (0 = no sky copy this frame), 1/sky width, 1/sky height, sin(min sky elevation)
 // c12..c17 depth bands, two registers each:
 //            (viewport MinZ, MaxZ, proj _33, proj _43), (proj _11, _22, _31, _32)
 //          band 0 is the main world band (its projection also gives sky directions)

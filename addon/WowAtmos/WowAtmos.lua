@@ -23,6 +23,7 @@ local SLIDERS_RIGHT = {
   { "fog2.falloff",      "Distance haze falloff",   0,     0.05,  0.0005 },
   { "fog2.heightOffset", "Distance haze height",    -100,  300,   5 },
   { "fog.skyColor",      "Fog takes sky colour",    0,     1,     0.05 },
+  { "fog.skyHorizon",    "Sky colour above horizon", 0,    20,    0.5 },
   { "fog.brightness",    "Fog brightness",          0,     2,     0.05 },
   { "fog.sunScatter",    "Sun glow strength",       0,     1,     0.01 },
   { "fog.sunG",          "Sun glow tightness",      0,     0.95,  0.01 },
@@ -127,7 +128,7 @@ end
 function WA.Build()
   local f = CreateFrame("Frame", "WowAtmosFrame", UIParent)
   f:SetWidth(620)
-  f:SetHeight(510)
+  f:SetHeight(550)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   f:SetFrameStrata("DIALOG")
   f:SetBackdrop({
