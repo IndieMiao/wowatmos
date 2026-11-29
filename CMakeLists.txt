@@ -53,6 +53,7 @@ add_library(wowatmos SHARED
   src/device_hooks.cpp
   src/renderer.cpp
   src/vtbl_index.c
+  src/lua_api.cpp
   ${SHADER_HEADERS})
 
 target_include_directories(wowatmos PRIVATE src ${SHADER_OUT})

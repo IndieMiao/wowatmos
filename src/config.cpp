@@ -47,6 +47,10 @@ static const Entry kEntries[] = {
   E("fog", "heightSmooth", Float, fogHeightSmooth, "seconds the fog base takes to follow your height"),
   E("fog", "colorOverride", Hex, fogColorOverride, "0xRRGGBB; 0 = the game's fog colour for the zone and time"),
 
+  E("fog2", "density", Float, fog2Density, "second layer: extinction per yard at its base height (distance haze)"),
+  E("fog2", "falloff", Float, fog2Falloff, "second layer: 1/yards; small = barely thins with height, so it grows with distance"),
+  E("fog2", "heightOffset", Float, fog2HeightOffset, "second layer: base height relative to your feet"),
+
   E("sun", "source", Int, sunSource, "0 = the game's own sun light, 1 = fixed azimuth/elevation below"),
   E("sun", "azimuth", Float, sunAzimuth, "degrees, for source = 1"),
   E("sun", "elevation", Float, sunElevation, "degrees, for source = 1"),
@@ -82,7 +86,34 @@ void formatValue(const Entry& e, char* buf, size_t n) {
   }
 }
 
-bool writeDefaults(const char* path) {
+double getAsDouble(const Entry& e) {
+  switch (e.kind) {
+    case Kind::Bool: return *static_cast<bool*>(e.ptr) ? 1.0 : 0.0;
+    case Kind::Int: return *static_cast<int*>(e.ptr);
+    case Kind::Float: return *static_cast<float*>(e.ptr);
+    case Kind::Hex: return double(*static_cast<uint32_t*>(e.ptr));
+  }
+  return 0.0;
+}
+
+void setFromDouble(const Entry& e, double v) {
+  switch (e.kind) {
+    case Kind::Bool: *static_cast<bool*>(e.ptr) = v != 0.0; break;
+    case Kind::Int: *static_cast<int*>(e.ptr) = int(v); break;
+    case Kind::Float: *static_cast<float*>(e.ptr) = float(v); break;
+    case Kind::Hex: *static_cast<uint32_t*>(e.ptr) = uint32_t(v); break;
+  }
+}
+
+const Entry* findEntry(const char* name) {
+  for (const Entry& e : kEntries) {
+    size_t sl = std::strlen(e.section);
+    if (std::strncmp(name, e.section, sl) == 0 && name[sl] == '.' && std::strcmp(name + sl + 1, e.key) == 0) return &e;
+  }
+  return nullptr;
+}
+
+bool writeFile(const char* path) {
   FILE* f = std::fopen(path, "w");
   if (!f) return false;
   std::fprintf(f, "; wowatmos: height fog, volumetric fog and sun shadows for the 1.12.1 client.\n");
@@ -103,13 +134,35 @@ bool writeDefaults(const char* path) {
 
 }  // namespace
 
+bool saveConfig(const char* path) {
+  bool ok = writeFile(path);
+  WA_LOG("config: %s %s", ok ? "saved" : "could not save", path);
+  return ok;
+}
+
+void resetConfig() { g_cfg = Config{}; }
+
+bool configGet(const char* name, double& out) {
+  const Entry* e = findEntry(name);
+  if (!e) return false;
+  out = getAsDouble(*e);
+  return true;
+}
+
+bool configSet(const char* name, double value) {
+  const Entry* e = findEntry(name);
+  if (!e) return false;
+  setFromDouble(*e, value);
+  return true;
+}
+
 bool loadConfig(const char* path) {
   g_cfg = Config{};  // start from defaults so removed keys fall back
 
   FILE* f = std::fopen(path, "r");
   if (!f) {
     WA_LOG("config: %s not found, writing defaults", path);
-    return writeDefaults(path);
+    return writeFile(path);
   }
 
   std::unordered_map<std::string, const Entry*> lookup;

@@ -23,6 +23,11 @@ The first start writes `wowatmos.ini` next to WoW.exe; everything is logged to `
 | Ctrl+F11 | all effects on/off |
 | Shift+F11 | next debug view (0 off, 1 depth, 2 world grid, 3 fog opacity, 4 sun glow) |
 | Ctrl+F12 | log every draw call of the next frame to wowatmos.log |
+| /atmos | settings window (WowAtmos addon): sliders apply at once, Save writes the ini |
+
+The addon talks to the DLL through the global table `WowAtmos` (`Get`, `Set`, `Save`, `Reload`, `Defaults`)
+that the DLL registers in the UI Lua state. Like UnitXP_SP3 and SuperWoW, the DLL turns off the client's
+"Lua C function must be inside WoW.exe" check (0x42A320) so Lua can call it.
 
 ## How it hooks
 
@@ -30,7 +35,12 @@ The first start writes `wowatmos.ini` next to WoW.exe; everything is logged to `
 - MinHook on `CGxDeviceD3d::ReleaseResources` (0x599900, flag 1 = device destroy).
 - The game's D3D9 device (`*(0xC0ED38) + 0x38A8`) gets its vtable patched for
   Reset, SetTransform, SetViewport, SetLight, SetRenderState (state capture) and the draw calls (frame log only).
-- Depth: the game's (MSAA) depth buffer is resolved every frame into an INTZ texture with the RESZ trick.
+- Depth: the game's depth buffer is swapped for a readable INTZ one (needs `gxMultisample "1"`: DXVK
+  supports neither RESZ nor StretchRect for MSAA depth).
+- The client draws in depth bands: world (viewport z 0-0.94), far terrain (0.95-0.96, its own projection,
+  ~744-2100 yards), sky dome (0.975-0.98). The fog shader decodes each band with its projection.
+- The client renders camera-relative: rotation comes from the VIEW matrices, the position from a full VIEW
+  matrix or the game camera (0x4818F0, +0x8).
 - Game memory is only read, never written.
 
 Addresses are from UnitXP_SP3 (`D:\tw\src\UnitXP_SP3\Vanilla1121_functions.cpp`), checked against the WoW.exe bytes.

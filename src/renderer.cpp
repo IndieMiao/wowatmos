@@ -426,7 +426,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   const WorldCapture& c = g_capture;
   const D3DVIEWPORT9& vp = c.viewport;
 
-  float consts[18][4] = {};
+  float consts[19][4] = {};
   // inverse view rotation = transpose of the rotation part
   for (int r = 0; r < 3; ++r)
     for (int k = 0; k < 3; ++k) consts[r][k] = m_viewRot.m[k][r];
@@ -456,6 +456,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[9][0] = float((fc >> 16) & 0xFF) / 255.f * g_cfg.fogBrightness;
   consts[9][1] = float((fc >> 8) & 0xFF) / 255.f * g_cfg.fogBrightness;
   consts[9][2] = float(fc & 0xFF) / 255.f * g_cfg.fogBrightness;
+
+  consts[18][0] = g_cfg.fog2Density;
+  consts[18][1] = g_cfg.fog2Falloff;
+  consts[18][2] = m_fogBase + g_cfg.fog2HeightOffset;
 
   consts[10][0] = m_sunDir[0];
   consts[10][1] = m_sunDir[1];
@@ -511,7 +515,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetVertexShader(m_vs);
   dev->SetPixelShader(m_fogPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
-  dev->SetPixelShaderConstantF(0, &consts[0][0], 18);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 19);
   dev->SetFVF(D3DFVF_XYZ);
 
   dev->SetTexture(0, m_depthTex);

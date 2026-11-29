@@ -1,0 +1,6 @@
+## Interface: 11200
+## Title: WowAtmos
+## Notes: Settings for wowatmos.dll (height fog). /atmos
+## Author: wowatmos
+## Version: 0.2
+WowAtmos.lua

@@ -10,6 +10,7 @@
 #include "device_hooks.h"
 #include "game.h"
 #include "log.h"
+#include "lua_api.h"
 #include "renderer.h"
 
 namespace {
@@ -96,6 +97,12 @@ int __fastcall hkRenderWorld(void* self, void* /*edx*/) {
 
   wa::hookDevice(dev);
   pollHotkeys();
+  // the addon API; a /reload makes a new Lua state, so look about once a second
+  static int s_luaCheck = 0;
+  if (++s_luaCheck >= 60) {
+    s_luaCheck = 0;
+    wa::lua::ensureRegistered(g_dir + "wowatmos.ini");
+  }
 
   wa::worldBegin();
   wa::g_inWorld = true;
@@ -148,6 +155,7 @@ bool install() {
     WA_LOG("MH_CreateHook failed");
     return false;
   }
+  wa::lua::installHooks();  // optional: without it only the addon API is missing
   if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
     WA_LOG("MH_EnableHook failed");
     return false;

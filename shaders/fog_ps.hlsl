@@ -13,11 +13,9 @@ float phaseHG(float cosTheta, float g) {
   return (1.0 - g2) / (denom * sqrt(denom));
 }
 
-// Fog optical depth along a ray from p0, direction dir (unit), over length len.
-float opticalDepth(float3 p0, float3 dir, float len) {
-  float density = c_fog0.x;
-  float falloff = c_fog0.y;
-  float base = c_fog0.z;
+// Optical depth of one exponential layer along a ray from p0, direction dir
+// (unit), over length len.
+float layerDepth(float3 p0, float3 dir, float len, float density, float falloff, float base) {
   // density at the ray start; the exponent is clamped so a camera far below
   // the base height can't overflow
   float startDensity = density * exp(clamp(-falloff * (p0.z - base), -80.0, 80.0));
@@ -25,6 +23,12 @@ float opticalDepth(float3 p0, float3 dir, float len) {
   // (1 - e^-k) / k, with its series near 0 (looking level)
   float factor = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
   return startDensity * factor * len;
+}
+
+// Both layers: the ground fog and the distance haze.
+float opticalDepth(float3 p0, float3 dir, float len) {
+  return layerDepth(p0, dir, len, c_fog0.x, c_fog0.y, c_fog0.z) +
+         layerDepth(p0, dir, len, c_fog2.x, max(c_fog2.y, 1e-5), c_fog2.z);
 }
 
 float4 main(float2 vpos : VPOS) : COLOR0 {
