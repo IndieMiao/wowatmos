@@ -15,7 +15,7 @@ local SLIDERS_LEFT = {
   { "fog.startDistance", "Fog start distance",      0,     100,   1 },
   { "fog.maxOpacity",    "Max opacity",             0,     1,     0.01 },
   { "fog.maxDistance",   "Max distance",            100,   3000,  50 },
-  { "fog.skyDistance",   "Sky fog distance",        0,     1000,  10 },
+  { "fog.skyAmount",     "Sky fog (x max distance)", 0,    1,     0.05 },
 }
 
 local SLIDERS_RIGHT = {

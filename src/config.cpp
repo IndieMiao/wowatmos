@@ -40,7 +40,7 @@ static const Entry kEntries[] = {
   E("fog", "startDistance", Float, fogStartDistance, "yards from the camera before fog accumulates"),
   E("fog", "maxOpacity", Float, fogMaxOpacity, "0..1: the fog never hides more than this"),
   E("fog", "maxDistance", Float, fogMaxDistance, "yards; past this the game's own fog is the far wall"),
-  E("fog", "skyDistance", Float, fogSkyDistance, "yards a line of sight to the sky gathers fog over; 0 = sky unfogged"),
+  E("fog", "skyAmount", Float, fogSkyAmount, "0..1: the sky gathers the fog of this share of maxDistance; 1 = the horizon matches the farthest mountains, 0 = sky unfogged"),
   E("fog", "brightness", Float, fogBrightness, "the game's fog colour times this"),
   E("fog", "sunScatter", Float, fogSunScatter, "glow of the fog looking toward the sun"),
   E("fog", "sunG", Float, fogSunG, "0..0.95: how tight that glow is around the sun"),

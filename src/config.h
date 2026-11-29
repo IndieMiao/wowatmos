@@ -22,7 +22,9 @@ struct Config {
   float fogStartDistance = 5.0f; // yards from the camera before fog starts to accumulate
   float fogMaxOpacity = 0.95f;   // 0..1 cap so far terrain never vanishes completely
   float fogMaxDistance = 2000.0f; // yards; beyond this the game's own fog is the far wall
-  float fogSkyDistance = 300.0f; // yards a view ray to the sky gathers fog over (0 = sky unfogged)
+  float fogSkyAmount = 1.0f;     // 0..1: the sky gathers fog over this share of maxDistance. 1 = the
+                                 // horizon gets exactly the fog of the farthest terrain, so mountains
+                                 // melt into it; looking up the height falloff keeps the sky clear
   float fogBrightness = 1.0f;    // the game's fog colour times this
   float fogSunScatter = 0.15f;   // strength of the glow looking toward the sun
   float fogSunG = 0.5f;          // Henyey-Greenstein anisotropy of that glow, 0..0.95

@@ -449,7 +449,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[7][3] = g_cfg.fogStartDistance;
   consts[8][0] = clampf(g_cfg.fogMaxOpacity, 0.f, 1.f);
   consts[8][1] = g_cfg.fogMaxDistance;
-  consts[8][2] = g_cfg.fogSkyDistance;
+  consts[8][2] = g_cfg.fogMaxDistance * clampf(g_cfg.fogSkyAmount, 0.f, 1.f);
   consts[8][3] = clampf(g_cfg.fogSunG, 0.f, 0.95f);
 
   D3DCOLOR fc = g_cfg.fogColorOverride ? g_cfg.fogColorOverride : c.fogColor;
