@@ -365,6 +365,20 @@ void Renderer::updateFrameState(float dt) {
 
 // ---------------------------------------------------------------- passes
 void Renderer::resolveDepth(IDirect3DDevice9* dev) {
+  // First try: StretchRect from the MSAA depth buffer into the INTZ surface.
+  // The D3D9 spec forbids it, but DXVK may resolve depth this way.
+  IDirect3DSurface9* ds = nullptr;
+  if (SUCCEEDED(dev->GetDepthStencilSurface(&ds)) && ds) {
+    HRESULT hr = dev->StretchRect(ds, nullptr, m_depthSurf, nullptr, D3DTEXF_NONE);
+    ds->Release();
+    static HRESULT s_lastHr = 1;
+    if (hr != s_lastHr) {
+      s_lastHr = hr;
+      WA_LOG("renderer: StretchRect depth resolve -> %08lX", hr);
+    }
+    if (SUCCEEDED(hr)) return;
+  }
+
   // Copies (and for MSAA resolves) the game's current depth-stencil into the
   // INTZ texture bound at stage 0. The dummy point draw is what drivers expect
   // before the RESZ trigger; it writes nothing (no colour, no depth).
