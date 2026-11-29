@@ -478,6 +478,20 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
       if (bj.maxZ - bj.minZ > bi.maxZ - bi.minZ) std::swap(order[i], order[j]);
     }
   if (n == 0) return;
+  // The sky dome is drawn in its own narrow band (z 0.975-0.98) with the main
+  // projection. Bands other than the main one count as surfaces only when they
+  // have a projection of their own (the far terrain band does).
+  {
+    const D3DMATRIX& mainProj = c.bands[order[0]].proj;
+    int kept = 1;
+    for (int i = 1; i < n; ++i) {
+      const D3DMATRIX& p = c.bands[order[i]].proj;
+      bool sameProj = std::fabs(p._33 - mainProj._33) < 1e-4f && std::fabs(p._43 - mainProj._43) < 1e-3f;
+      if (!sameProj) order[kept++] = order[i];
+    }
+    n = kept;
+  }
+  if (n > 3) n = 3;  // the shader decodes three bands
   consts[6][1] = float(n);
   for (int i = 0; i < n; ++i) {
     const DepthBand& band = c.bands[order[i]];

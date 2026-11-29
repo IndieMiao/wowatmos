@@ -27,7 +27,7 @@ struct WorldCapture {
   bool haveFullView = false;
   D3DMATRIX fullView{};      // last VIEW with a real translation (absolute camera)
 
-  static constexpr int kMaxBands = 3;
+  static constexpr int kMaxBands = 6;
   DepthBand bands[kMaxBands];
   int bandCount = 0;
 
