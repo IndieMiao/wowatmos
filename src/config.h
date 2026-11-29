@@ -28,8 +28,6 @@ struct Config {
   float fogSunG = 0.5f;          // Henyey-Greenstein anisotropy of that glow, 0..0.95
   float fogHeightSmooth = 2.0f;  // seconds to follow the player's height (jumps don't pump the fog)
   uint32_t fogColorOverride = 0; // 0xRRGGBB, 0 = use the game's fog colour
-  float fogSkyColor = 1.0f;      // 0..1: how much the fog takes the colour of the sky behind it
-                                 // (1 = far mountains melt into the sky), against the game's fog colour
 
   // [fog2] a second exponential layer (UE5 "second fog data"). With a small
   // falloff it barely thins with height, so it builds up with distance: haze

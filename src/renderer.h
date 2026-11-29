@@ -12,9 +12,6 @@ class Renderer {
   // Called once per frame right after RenderWorld returned.
   void render(IDirect3DDevice9* dev);
 
-  // The sky is complete in the render target: keep a half-size copy of it.
-  void captureSky(IDirect3DDevice9* dev);
-
   // IDirect3DDevice9::Reset: drop D3DPOOL_DEFAULT resources before, recreate lazily after.
   void onReset(IDirect3DDevice9* dev, bool after, HRESULT hr);
 
@@ -48,10 +45,6 @@ class Renderer {
   UINT m_depthW = 0, m_depthH = 0;
   int m_mode = 0;  // 1 resolve (RESZ), 2 swap
   IDirect3DStateBlock9* m_stateBlock = nullptr;
-  IDirect3DTexture9* m_skyTex = nullptr;    // half-size copy of the sky, taken before terrain is drawn
-  IDirect3DSurface9* m_skySurf = nullptr;
-  UINT m_skyW = 0, m_skyH = 0;
-  bool m_skyValid = false;                  // captured this frame
 
   // GPU timing (ring of query sets so we never wait on the GPU)
   static constexpr int kTimingSlots = 4;

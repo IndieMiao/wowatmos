@@ -78,25 +78,8 @@ bool isIdentity3x3(const D3DMATRIX& m) {
 
 // Called on every draw inside the world: ties the current projection to the
 // current viewport depth range, and counts the fog colour.
-SkyCallback g_skyCb = nullptr;
-bool g_sawSky = false;
-bool g_skyDone = false;
-
-void noteWorldDraw(IDirect3DDevice9* dev) {
+void noteWorldDraw() {
   WorldCapture& c = g_capture;
-  // the sky dome is drawn first, in viewport depth ranges at 0.975 and above
-  if (!g_skyDone) {
-    if (g_curViewport.MinZ >= 0.97f) {
-      g_sawSky = true;
-    } else if (g_sawSky) {
-      g_skyDone = true;
-      if (g_skyCb) {
-        g_internal = true;
-        g_skyCb(dev);
-        g_internal = false;
-      }
-    }
-  }
   if (g_bandDirty && g_curProjPersp) {
     g_bandDirty = false;
     float lo = g_curViewport.MinZ, hi = g_curViewport.MaxZ;
@@ -293,21 +276,21 @@ HRESULT STDMETHODCALLTYPE hkSetRenderState(IDirect3DDevice9* self, D3DRENDERSTAT
 }
 
 HRESULT STDMETHODCALLTYPE hkDrawPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT start, UINT prims) {
-  if (g_inWorld && !g_internal) noteWorldDraw(self);
+  if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DP", t, prims, 0);
   return oDrawPrimitive(self, t, start, prims);
 }
 
 HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, INT base, UINT minIdx,
                                                  UINT nv, UINT start, UINT prims) {
-  if (g_inWorld && !g_internal) noteWorldDraw(self);
+  if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DIP", t, prims, nv);
   return oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
 }
 
 HRESULT STDMETHODCALLTYPE hkDrawPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT prims, const void* data,
                                             UINT stride) {
-  if (g_inWorld && !g_internal) noteWorldDraw(self);
+  if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DPUP", t, prims, 0);
   return oDrawPrimitiveUP(self, t, prims, data, stride);
 }
@@ -315,7 +298,7 @@ HRESULT STDMETHODCALLTYPE hkDrawPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVE
 HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT minIdx, UINT nv,
                                                    UINT prims, const void* idx, D3DFORMAT fmt, const void* data,
                                                    UINT stride) {
-  if (g_inWorld && !g_internal) noteWorldDraw(self);
+  if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DIPUP", t, prims, nv);
   return oDrawIndexedPrimitiveUP(self, t, minIdx, nv, prims, idx, fmt, data, stride);
 }
@@ -379,12 +362,8 @@ HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s) {
 
 void armFrameLog() { g_logArmed = true; }
 
-void setSkyCallback(SkyCallback cb) { g_skyCb = cb; }
-
 void worldBegin() {
   g_capture.beginFrame();
-  g_sawSky = false;
-  g_skyDone = false;
   g_fogTallyN = 0;
   g_bandDirty = true;  // the first draw re-registers the current band
   if (g_logArmed) {

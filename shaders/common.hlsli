@@ -11,7 +11,6 @@
 // c10      sun direction xyz (toward the sun, normalised), sun scatter strength
 // c11      sun colour rgb, sun visibility (0 below the horizon .. 1)
 // c18      second fog layer: density, falloff, base height (world z), 0
-// c19      sky colour weight (0 = no sky copy this frame), 1/sky width, 1/sky height
 // c12..c17 depth bands, two registers each:
 //            (viewport MinZ, MaxZ, proj _33, proj _43), (proj _11, _22, _31, _32)
 //          band 0 is the main world band (its projection also gives sky directions)
@@ -28,8 +27,6 @@ float4 c_sunDir : register(c10);
 float4 c_sunColor : register(c11);
 float4 c_band[6] : register(c12);
 float4 c_fog2 : register(c18);
-float4 c_sky : register(c19);
-sampler2D s_sky : register(s1);  // half-size copy of the sky, taken before the terrain
 
 sampler2D s_depth : register(s0);  // INTZ depth, point sampled
 
