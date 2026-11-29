@@ -12,7 +12,7 @@ struct Config {
   bool hotkeys = true;
 
   // [depth]
-  int depthMode = 0;  // 0 = RESZ resolve into an INTZ texture (works with MSAA)
+  int depthMode = 0;  // 0 auto (MSAA: resolve, else swap), 1 resolve (RESZ), 2 swap the game's depth buffer for INTZ
 
   // [fog]  exponential height fog (UE5 style, analytic integral)
   bool fogEnabled = true;

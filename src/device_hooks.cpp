@@ -27,6 +27,7 @@ constexpr int kMaxLoggedDraws = 4000;
 // ---- original functions
 typedef HRESULT(STDMETHODCALLTYPE* ResetFn)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 typedef HRESULT(STDMETHODCALLTYPE* SetRenderTargetFn)(IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
+typedef HRESULT(STDMETHODCALLTYPE* SetDepthStencilSurfaceFn)(IDirect3DDevice9*, IDirect3DSurface9*);
 typedef HRESULT(STDMETHODCALLTYPE* ClearFn)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
 typedef HRESULT(STDMETHODCALLTYPE* SetTransformFn)(IDirect3DDevice9*, D3DTRANSFORMSTATETYPE, const D3DMATRIX*);
 typedef HRESULT(STDMETHODCALLTYPE* SetViewportFn)(IDirect3DDevice9*, const D3DVIEWPORT9*);
@@ -39,7 +40,10 @@ typedef HRESULT(STDMETHODCALLTYPE* DrawIndexedPrimitiveUPFn)(IDirect3DDevice9*, 
 
 ResetFn oReset = nullptr;
 SetRenderTargetFn oSetRenderTarget = nullptr;
+SetDepthStencilSurfaceFn oSetDepthStencilSurface = nullptr;
 ClearFn oClear = nullptr;
+IDirect3DSurface9* g_depthFrom = nullptr;
+IDirect3DSurface9* g_depthTo = nullptr;
 SetTransformFn oSetTransform = nullptr;
 SetViewportFn oSetViewport = nullptr;
 SetLightFn oSetLight = nullptr;
@@ -134,6 +138,12 @@ HRESULT STDMETHODCALLTYPE hkReset(IDirect3DDevice9* self, D3DPRESENT_PARAMETERS*
 HRESULT STDMETHODCALLTYPE hkSetRenderTarget(IDirect3DDevice9* self, DWORD idx, IDirect3DSurface9* s) {
   if (g_logActive && !g_internal) WA_LOG("SetRenderTarget %lu %p", idx, s);
   return oSetRenderTarget(self, idx, s);
+}
+
+HRESULT STDMETHODCALLTYPE hkSetDepthStencilSurface(IDirect3DDevice9* self, IDirect3DSurface9* s) {
+  if (g_depthTo && s == g_depthFrom) s = g_depthTo;
+  if (g_logActive && !g_internal) WA_LOG("SetDepthStencilSurface %p", s);
+  return oSetDepthStencilSurface(self, s);
 }
 
 HRESULT STDMETHODCALLTYPE hkClear(IDirect3DDevice9* self, DWORD n, const D3DRECT* r, DWORD flags, D3DCOLOR c, float z,
@@ -255,6 +265,7 @@ void hookDevice(IDirect3DDevice9* dev) {
   const DeviceSlots& s = g_deviceSlots;
   patchSlot(vtbl, s.Reset, &hkReset, oReset);
   patchSlot(vtbl, s.SetRenderTarget, &hkSetRenderTarget, oSetRenderTarget);
+  patchSlot(vtbl, s.SetDepthStencilSurface, &hkSetDepthStencilSurface, oSetDepthStencilSurface);
   patchSlot(vtbl, s.Clear, &hkClear, oClear);
   patchSlot(vtbl, s.SetTransform, &hkSetTransform, oSetTransform);
   patchSlot(vtbl, s.SetViewport, &hkSetViewport, oSetViewport);
@@ -269,6 +280,15 @@ void hookDevice(IDirect3DDevice9* dev) {
 }
 
 void setResetCallback(ResetCallback cb) { g_resetCb = cb; }
+
+void setDepthSubstitute(IDirect3DSurface9* from, IDirect3DSurface9* to) {
+  g_depthFrom = from;
+  g_depthTo = to;
+}
+
+HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s) {
+  return oSetDepthStencilSurface ? oSetDepthStencilSurface(dev, s) : dev->SetDepthStencilSurface(s);
+}
 
 void armFrameLog() { g_logArmed = true; }
 bool frameLogActive() { return g_logActive; }

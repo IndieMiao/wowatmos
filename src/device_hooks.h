@@ -36,6 +36,11 @@ extern bool g_inWorld;
 // True while our own renderer issues device calls: the hooks pass them through untouched.
 extern bool g_internal;
 
+// Depth swap: while set, every SetDepthStencilSurface(from) becomes SetDepthStencilSurface(to).
+void setDepthSubstitute(IDirect3DSurface9* from, IDirect3DSurface9* to);
+// Calls the real SetDepthStencilSurface (bypassing the substitution).
+HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s);
+
 // Hooks the device's vtable (idempotent; call every frame with the current device).
 void hookDevice(IDirect3DDevice9* dev);
 

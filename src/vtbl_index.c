@@ -12,6 +12,7 @@
 const struct DeviceSlots g_deviceSlots = {
   SLOT(Reset),
   SLOT(SetRenderTarget),
+  SLOT(SetDepthStencilSurface),
   SLOT(Clear),
   SLOT(SetTransform),
   SLOT(SetViewport),

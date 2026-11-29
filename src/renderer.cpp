@@ -23,6 +23,8 @@ constexpr D3DFORMAT kFmtRESZ = static_cast<D3DFORMAT>(MAKEFOURCC('R', 'E', 'S', 
 // Writing this value to D3DRS_POINTSIZE resolves the bound depth-stencil into
 // the texture at stage 0 (the AMD/NVIDIA "RESZ" convention, also implemented by DXVK).
 constexpr DWORD kReszCode = 0x7fa05000;
+// Some implementations compare against the FOURCC instead; we send both.
+constexpr DWORD kReszFourcc = MAKEFOURCC('R', 'E', 'S', 'Z');
 
 template <typename T>
 void safeRelease(T*& p) {
@@ -154,24 +156,49 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
 bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
   IDirect3DSurface9* ds = nullptr;
   if (FAILED(dev->GetDepthStencilSurface(&ds)) || !ds) return false;
+  if (ds == m_depthSurf) {
+    // swap mode is running: our INTZ surface is the depth buffer
+    ds->Release();
+    return m_stateBlock != nullptr;
+  }
   D3DSURFACE_DESC desc{};
   ds->GetDesc(&desc);
-  ds->Release();
 
-  if (m_depthTex && desc.Width == m_depthW && desc.Height == m_depthH) return m_stateBlock != nullptr;
+  if (m_depthTex && m_mode == 1 && desc.Width == m_depthW && desc.Height == m_depthH) {
+    ds->Release();
+    return m_stateBlock != nullptr;
+  }
 
-  safeRelease(m_depthTex);
+  // (re)create: drop an old swap first so the game gets its own surface back
+  releaseDefaultPool();
+
+  int mode = g_cfg.depthMode;
+  if (mode != 1 && mode != 2) mode = desc.MultiSampleType != D3DMULTISAMPLE_NONE ? 1 : 2;
+  if (mode == 2 && desc.MultiSampleType != D3DMULTISAMPLE_NONE) {
+    WA_LOG("renderer: depth swap needs MSAA off (set gxMultisample \"1\" in Config.wtf); using resolve");
+    mode = 1;
+  }
+
   HRESULT hr = dev->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_DEPTHSTENCIL, kFmtINTZ, D3DPOOL_DEFAULT,
                                   &m_depthTex, nullptr);
-  if (FAILED(hr)) {
+  if (FAILED(hr) || FAILED(m_depthTex->GetSurfaceLevel(0, &m_depthSurf))) {
     WA_LOG("renderer: CreateTexture INTZ %ux%u failed %08lX", desc.Width, desc.Height, hr);
+    ds->Release();
     m_failed = true;
     return false;
   }
   m_depthW = desc.Width;
   m_depthH = desc.Height;
-  WA_LOG("renderer: depth copy %ux%u (game depth format %d, MSAA %d)", desc.Width, desc.Height, (int)desc.Format,
-         (int)desc.MultiSampleType);
+  m_mode = mode;
+  if (mode == 2) {
+    m_gameDepth = ds;  // keep the reference: we give it back on Reset/unload
+    setDepthSubstitute(m_gameDepth, m_depthSurf);
+    setDepthStencilRaw(dev, m_depthSurf);
+  } else {
+    ds->Release();
+  }
+  WA_LOG("renderer: depth %s %ux%u (game depth format %d, MSAA %d)", mode == 2 ? "swap" : "resolve", desc.Width,
+         desc.Height, (int)desc.Format, (int)desc.MultiSampleType);
 
   if (!m_stateBlock) {
     hr = dev->CreateStateBlock(D3DSBT_ALL, &m_stateBlock);
@@ -200,7 +227,21 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
 }
 
 void Renderer::releaseDefaultPool() {
+  setDepthSubstitute(nullptr, nullptr);
+  if (m_gameDepth) {
+    // swap mode: put the game's own depth buffer back before ours goes away
+    if (m_dev) {
+      IDirect3DSurface9* cur = nullptr;
+      if (SUCCEEDED(m_dev->GetDepthStencilSurface(&cur)) && cur) {
+        if (cur == m_depthSurf) setDepthStencilRaw(m_dev, m_gameDepth);
+        cur->Release();
+      }
+    }
+    safeRelease(m_gameDepth);
+  }
+  safeRelease(m_depthSurf);
   safeRelease(m_depthTex);
+  m_mode = 0;
   safeRelease(m_stateBlock);
   for (auto& t : m_timing) {
     safeRelease(t.disjoint);
@@ -338,6 +379,7 @@ void Renderer::resolveDepth(IDirect3DDevice9* dev) {
   const float point[3] = {0.f, 0.f, 0.f};
   dev->DrawPrimitiveUP(D3DPT_POINTLIST, 1, point, sizeof point);
   dev->SetRenderState(D3DRS_POINTSIZE, kReszCode);
+  dev->SetRenderState(D3DRS_POINTSIZE, kReszFourcc);
   dev->SetRenderState(D3DRS_POINTSIZE, 0x3f800000);  // 1.0f
 }
 
@@ -478,8 +520,15 @@ void Renderer::render(IDirect3DDevice9* dev) {
   g_internal = true;
   m_stateBlock->Capture();
   timingBegin(dev);
-  resolveDepth(dev);
-  drawFog(dev);
+  if (m_mode == 1) {
+    resolveDepth(dev);
+    drawFog(dev);
+  } else {
+    // swap: the depth we read is the bound depth buffer; unbind it while we sample it
+    setDepthStencilRaw(dev, nullptr);
+    drawFog(dev);
+    setDepthStencilRaw(dev, m_depthSurf);
+  }
   timingEnd(dev);
   m_stateBlock->Apply();
   g_internal = false;

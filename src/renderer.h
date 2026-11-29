@@ -39,7 +39,10 @@ class Renderer {
 
   // D3DPOOL_DEFAULT: released on Reset
   IDirect3DTexture9* m_depthTex = nullptr;  // INTZ
+  IDirect3DSurface9* m_depthSurf = nullptr; // its level 0 (swap mode: bound as the game's depth buffer)
+  IDirect3DSurface9* m_gameDepth = nullptr; // the game's own depth surface (swap mode), referenced
   UINT m_depthW = 0, m_depthH = 0;
+  int m_mode = 0;  // 1 resolve (RESZ), 2 swap
   IDirect3DStateBlock9* m_stateBlock = nullptr;
 
   // GPU timing (ring of query sets so we never wait on the GPU)

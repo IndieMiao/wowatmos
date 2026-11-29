@@ -7,6 +7,7 @@ extern "C" {
 struct DeviceSlots {
   int Reset;
   int SetRenderTarget;
+  int SetDepthStencilSurface;
   int Clear;
   int SetTransform;
   int SetViewport;

@@ -31,7 +31,7 @@ static const Entry kEntries[] = {
   E("general", "enabled", Bool, enabled, "1 = all effects on. Ctrl+F11 toggles it in game"),
   E("general", "hotkeys", Bool, hotkeys, "1 = F11 reload ini, Ctrl+F11 toggle all, Shift+F11 next debug view, Ctrl+F12 frame log"),
 
-  E("depth", "mode", Int, depthMode, "0 = resolve the game's depth (RESZ) into a readable INTZ texture; works with MSAA"),
+  E("depth", "mode", Int, depthMode, "0 auto, 1 = resolve the MSAA depth with RESZ (needs driver support), 2 = swap the depth buffer for a readable INTZ one (needs gxMultisample 1)"),
 
   E("fog", "enabled", Bool, fogEnabled, "exponential height fog"),
   E("fog", "density", Float, fogDensity, "extinction per yard at the base height. 0.004 lets 45% through over 200 yards"),
