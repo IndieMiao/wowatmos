@@ -491,7 +491,6 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[19][0] = m_skyValid ? clampf(g_cfg.fogSkyColor, 0.f, 1.f) : 0.f;
   consts[19][1] = m_skyW ? 1.f / float(m_skyW) : 0.f;
   consts[19][2] = m_skyH ? 1.f / float(m_skyH) : 0.f;
-  consts[19][3] = std::sin(clampf(g_cfg.fogSkyHorizon, -10.f, 45.f) * 3.14159265f / 180.f);
 
   consts[18][0] = g_cfg.fog2Density;
   consts[18][1] = g_cfg.fog2Falloff;

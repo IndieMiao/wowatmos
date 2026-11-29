@@ -45,7 +45,6 @@ static const Entry kEntries[] = {
   E("fog", "sunScatter", Float, fogSunScatter, "glow of the fog looking toward the sun"),
   E("fog", "sunG", Float, fogSunG, "0..0.95: how tight that glow is around the sun"),
   E("fog", "heightSmooth", Float, fogHeightSmooth, "seconds the fog base takes to follow your height"),
-  E("fog", "skyHorizon", Float, fogSkyHorizon, "degrees: the sky colour is read at least this high above the horizon"),
   E("fog", "skyColor", Float, fogSkyColor, "0..1: fog takes the colour of the sky behind it (1 = far mountains melt into the sky)"),
   E("fog", "colorOverride", Hex, fogColorOverride, "0xRRGGBB; 0 = the game's fog colour for the zone and time"),
 

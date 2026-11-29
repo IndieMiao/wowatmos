@@ -88,40 +88,16 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   // against; the game's single fog colour is the fallback.
   float3 baseColor = c_fogColor.rgb;
   if (c_sky.x > 0.0) {
-    // Read the sky in the same compass direction, but no lower than a few
-    // degrees above the horizon: under it the sky dome is a flat band of fog
-    // colour with a hard edge, which would cut terrain in two.
-    float3 skyDir = dir;
-    float minZ = c_sky.w;
-    if (skyDir.z < minZ) {
-      float h = sqrt(max(1.0 - minZ * minZ, 0.0));
-      float2 flat = skyDir.xy;
-      float fl = length(flat);
-      flat = fl > 1e-4 ? flat / fl : float2(1.0, 0.0);
-      skyDir = float3(flat * h, minZ);
-    }
-    // world direction -> view -> screen (main band projection)
-    float3 v = float3(dot(skyDir, c_invViewRot[0].xyz), dot(skyDir, c_invViewRot[1].xyz),
-                      dot(skyDir, c_invViewRot[2].xyz));
-    float4 pb = c_band[1];
-    float vz = max(v.z, 1e-3);
-    float2 sn = float2(pb.x * v.x / vz + pb.z, pb.y * v.y / vz + pb.w);
-    float2 local = float2(sn.x * 0.5 + 0.5, 0.5 - sn.y * 0.5);
-    float2 uv = (c_viewport.xy + local * c_viewport.zw + 0.5) * c_target.zw;
-    // fade to the game's fog colour when that bit of sky is off screen or behind us
-    float edge = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
-    float onScreen = saturate(edge * 20.0 + 1.0) * (v.z > 0.05 ? 1.0 : 0.0);
-    uv = saturate(uv);
+    float2 uv = (vpos + 0.5) * c_target.zw;
     float2 o = c_sky.yz * 3.0;
     float3 skyCol = tex2Dlod(s_sky, float4(uv, 0, 0)).rgb * 0.4 +
                     (tex2Dlod(s_sky, float4(uv + float2(o.x, o.y), 0, 0)).rgb +
                      tex2Dlod(s_sky, float4(uv + float2(-o.x, o.y), 0, 0)).rgb +
                      tex2Dlod(s_sky, float4(uv + float2(o.x, -o.y), 0, 0)).rgb +
                      tex2Dlod(s_sky, float4(uv + float2(-o.x, -o.y), 0, 0)).rgb) * 0.15;
-    float w = c_sky.x * onScreen;
-    baseColor = lerp(baseColor, skyCol, w);
+    baseColor = lerp(baseColor, skyCol, c_sky.x);
     // the sky copy already holds the sun's glow; don't add ours on top twice
-    sunLight *= 1.0 - w * 0.7;
+    sunLight *= 1.0 - c_sky.x * 0.7;
   }
   float3 inscatter = baseColor + sunLight;
 
