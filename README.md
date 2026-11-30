@@ -23,7 +23,7 @@ The first start writes `wowatmos.ini` next to WoW.exe; everything is logged to `
 | Ctrl+F11 | all effects on/off |
 | Shift+F11 | next debug view (0 off, 1 depth, 2 world grid, 3 fog opacity, 4 sun glow) |
 | Ctrl+F12 | log every draw call of the next frame to wowatmos.log |
-| /atmos | settings window (WowAtmos addon): sliders apply at once, Save writes the ini |
+| /watmos (or /wowatmos) | settings window (WowAtmos addon): sliders apply at once, Save writes the ini |
 
 The addon talks to the DLL through the global table `WowAtmos` (`Get`, `Set`, `Save`, `Reload`, `Defaults`)
 that the DLL registers in the UI Lua state. Like UnitXP_SP3 and SuperWoW, the DLL turns off the client's

@@ -208,7 +208,7 @@ function WA.Toggle()
   if WA.frame:IsShown() then WA.frame:Hide() else WA.frame:Show() end
 end
 
-SLASH_WOWATMOS1 = "/atmos"
+SLASH_WOWATMOS1 = "/watmos"
 SLASH_WOWATMOS2 = "/wowatmos"
 SlashCmdList["WOWATMOS"] = function(msg)
   WA.Toggle()
