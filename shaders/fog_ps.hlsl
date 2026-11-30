@@ -163,6 +163,6 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   if (debugView > 5.5 && debugView < 6.5) return float4(0, 0, 0, 0);  // 6: leave the scene (water debug)
   if (debugView > 3.5 && debugView < 4.5) return float4(sunLight * opacity, 1.0);
 
-  // god rays: sunlight scattered toward the eye, added over everything
-  return float4(inscatter * opacity + c_rays.rgb * rays, opacity);
+  // god rays: sunlight scattered toward the eye, added over everything but names
+  return float4(inscatter * opacity + c_rays.rgb * rays, opacity) * (1.0 - nameCover(vpos));
 }

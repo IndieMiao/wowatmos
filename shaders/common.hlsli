@@ -4,7 +4,7 @@
 // c3       xyz camera position (world, yards), w time in seconds
 // c4       world viewport x, y, width, height (pixels)
 // c5       depth texture width, height, 1/width, 1/height
-// c6       x debug view, y number of depth bands, z yards under the base where fog stops thickening
+// c6       x debug view, y number of depth bands, z yards under the base where fog stops thickening, w name mask valid
 // c7       fog: density, falloff, base height (world z), start distance
 // c8       fog: max opacity, max distance, sky distance, sun g (HG anisotropy)
 // c9       fog colour rgb
@@ -37,6 +37,13 @@ float4 c_noise1 : register(c23);   // wind drift xyz (texture units)
 sampler3D s_noise : register(s2);  // 64^3 tileable value noise, 8 cells per repeat
 
 sampler2D s_depth : register(s0);  // INTZ depth, point sampled
+sampler2D s_mask : register(s4);   // r = water surfaces, g = name text (when c_misc.w = 1)
+
+// 1 where the game drew a unit's name: the fog keeps off it
+float nameCover(float2 vpos) {
+  if (c_misc.w < 0.5) return 0.0;
+  return tex2Dlod(s_mask, float4((vpos + 0.5) * c_target.zw, 0, 0)).g;
+}
 
 // Hardware depth at a screen pixel. vpos = pixel coordinates (VPOS, integer centres).
 float sampleDepth(float2 vpos) {

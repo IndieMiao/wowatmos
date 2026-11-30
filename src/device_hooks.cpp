@@ -61,6 +61,12 @@ SetVertexShaderFn oSetVertexShader = nullptr;
 IDirect3DVertexShader9* g_curVS = nullptr;
 CasterCallback g_casterCb = nullptr;
 BlobCallback g_blobCb = nullptr;
+TextCallback g_textCb = nullptr;
+WaterDoneCallback g_waterDoneCb = nullptr;
+bool g_waterSeen = false;  // a water surface was drawn this frame
+bool g_waterDone = false;  // the water-done callback ran this frame
+int g_waterAfter = 0;      // water draws after the callback (frame log)
+void maybeWaterDone(IDirect3DDevice9* dev);
 OpaqueDoneCallback g_opaqueDoneCb = nullptr;
 bool g_opaqueModelSeen = false;  // an opaque skinned model was drawn this frame
 bool g_opaqueDone = false;       // the callback ran this frame
@@ -438,6 +444,7 @@ HRESULT STDMETHODCALLTYPE hkSetVertexShader(IDirect3DDevice9* self, IDirect3DVer
 HRESULT STDMETHODCALLTYPE hkDrawPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT start, UINT prims) {
   if (g_inWorld && !g_internal) noteWorldDraw();
   maybeOpaqueDone(self);
+  maybeWaterDone(self);
   if (g_logActive && !g_internal) logDraw(self, "DP", t, prims, 0);
   return oDrawPrimitive(self, t, start, prims);
 }
@@ -453,6 +460,15 @@ void maybeOpaqueDone(IDirect3DDevice9* dev) {
   if (g_logActive) WA_LOG("opaque world done: running the AO pass");
   g_internal = true;
   g_opaqueDoneCb(dev);
+  g_internal = false;
+}
+
+void maybeWaterDone(IDirect3DDevice9* dev) {
+  if (!g_waterSeen || g_waterDone || !g_inWorld || g_internal || !g_waterDoneCb) return;
+  g_waterDone = true;
+  if (g_logActive) WA_LOG("water done: running the water pass");
+  g_internal = true;
+  g_waterDoneCb(dev);
   g_internal = false;
 }
 
@@ -545,6 +561,23 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
     }
   }
   maybeOpaqueDone(self);
+  // Unit names are drawn inside the world (frame log: fixed function, FVF
+  // XYZ|DIFFUSE|TEX1, blended, writing depth, with a VIEW far from the camera).
+  if (g_inWorld && !g_internal && g_textCb && !g_curVS && g_alphaBlend && g_zWrite && g_curViewport.MaxZ < 0.97f &&
+      g_curView._41 * g_curView._41 + g_curView._42 * g_curView._42 + g_curView._43 * g_curView._43 > 1e4f) {
+    DWORD fvf = 0;
+    self->GetFVF(&fvf);
+    if (fvf == (D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1)) {
+      noteWorldDraw();
+      maybeWaterDone(self);
+      if (g_logActive) logDraw(self, "TEXT", t, prims, nv);
+      HRESULT hr = oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
+      g_internal = true;
+      g_textCb(self, t, base, minIdx, nv, start, prims);
+      g_internal = false;
+      return hr;
+    }
+  }
   if (g_inWorld && !g_internal) {
     noteWorldDraw();
     // Water surfaces (one 9x9 = 81-vertex grid per map chunk, alpha blended,
@@ -554,6 +587,8 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
     if (nv == 81 && t == D3DPT_TRIANGLESTRIP && !g_zWrite && g_alphaBlend && g_cfg.waterDepth &&
         g_curViewport.MaxZ < 0.97f) {
       ++g_waterDraws;
+      g_waterSeen = true;
+      if (g_waterDone) ++g_waterAfter;
       if (g_logActive) logDraw(self, "WATER", t, prims, nv);
       if (!g_bedDone) {
         g_bedDone = true;
@@ -574,6 +609,7 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
       return hr;
     }
   }
+  maybeWaterDone(self);
   if (g_logActive && !g_internal) logDraw(self, "DIP", t, prims, nv);
   HRESULT hr = oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
   // opaque / alpha-tested skinned models in the world band: maybe a unit, maybe a shadow caster
@@ -594,6 +630,7 @@ HRESULT STDMETHODCALLTYPE hkDrawPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVE
                                             UINT stride) {
   if (g_inWorld && !g_internal) noteWorldDraw();
   maybeOpaqueDone(self);
+  maybeWaterDone(self);
   if (g_logActive && !g_internal) logDraw(self, "DPUP", t, prims, 0);
   return oDrawPrimitiveUP(self, t, prims, data, stride);
 }
@@ -603,6 +640,7 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitiveUP(IDirect3DDevice9* self, D3DPR
                                                    UINT stride) {
   if (g_inWorld && !g_internal) noteWorldDraw();
   maybeOpaqueDone(self);
+  maybeWaterDone(self);
   if (g_logActive && !g_internal) logDraw(self, "DIPUP", t, prims, nv);
   return oDrawIndexedPrimitiveUP(self, t, minIdx, nv, prims, idx, fmt, data, stride);
 }
@@ -673,6 +711,8 @@ bool frameLogActiveNow() { return g_logActive; }
 void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
 void setCasterCallback(CasterCallback cb) { g_casterCb = cb; }
 void setBlobCallback(BlobCallback cb) { g_blobCb = cb; }
+void setTextCallback(TextCallback cb) { g_textCb = cb; }
+void setWaterDoneCallback(WaterDoneCallback cb) { g_waterDoneCb = cb; }
 void setOpaqueDoneCallback(OpaqueDoneCallback cb) { g_opaqueDoneCb = cb; }
 void setBeforeWaterCallback(BeforeWaterCallback cb) { g_beforeWaterCb = cb; }
 
@@ -681,6 +721,8 @@ void worldBegin() {
   ++g_capture.frameId;
   g_bedDone = false;
   g_opaqueModelSeen = g_opaqueDone = false;
+  g_waterSeen = g_waterDone = false;
+  g_waterAfter = 0;
   g_loggedThisFrame = false;
   g_fogTallyN = 0;
   g_waterDraws = 0;
@@ -721,6 +763,7 @@ void worldEnd() {
   g_loggedThisFrame = true;
   WA_LOG("==== frame log end: %d draws inside RenderWorld, %d water surfaces given depth ====", g_logDraws,
          g_waterDraws);
+    if (g_waterAfter) WA_LOG("  %d water draws came after the water pass (not covered)", g_waterAfter);
   WA_LOG("capture: rotation=%d fullView=%d viewport=%d sun=%d fog=%d bands=%d", c.haveRotation, c.haveFullView,
          c.haveViewport, c.haveSun, c.haveFog, c.bandCount);
   for (int i = 0; i < g_viewTallyN; ++i) {

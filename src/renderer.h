@@ -29,6 +29,13 @@ class Renderer {
   // transparents drawn after it are not darkened.
   void onOpaqueDone(IDirect3DDevice9* dev);
 
+  // A unit name was just drawn: draw it again into the mask's green channel.
+  void drawTextMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                    UINT prims);
+
+  // The game's water surfaces are all drawn: the water pass, before particles.
+  void onWaterDone(IDirect3DDevice9* dev);
+
   // A water surface was just drawn: draw it again into the water mask.
   void drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
                      UINT prims);
@@ -45,11 +52,18 @@ class Renderer {
   bool ensureTargets(IDirect3DDevice9* dev);
   void releaseDefaultPool();
   void resolveDepth(IDirect3DDevice9* dev);
-  void drawFog(IDirect3DDevice9* dev);
+  // The fullscreen passes sharing the fog constants; `passes` picks which run.
+  enum { kPassShadow = 1, kPassWater = 2, kPassFog = 4 };
+  void drawFog(IDirect3DDevice9* dev, int passes);
+  void midFramePasses(IDirect3DDevice9* dev, int passes);  // capture state, unbind depth, run, restore
+  bool beginMask(IDirect3DDevice9* dev, IDirect3DSurface9* rt);  // mask target exists, cleared once per frame
+  void replayIntoMask(IDirect3DDevice9* dev, IDirect3DSurface9* rt, IDirect3DPixelShader9* ps, bool text,
+                      D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start, UINT prims);
   int surfaceBands(int order[]) const;
   bool sunOnScreen(float uv[2], float& fade) const;
   void drawRays(IDirect3DDevice9* dev);
   void drawAo(IDirect3DDevice9* dev);
+  void onOpaqueDoneAo(IDirect3DDevice9* dev);
   bool computeCamera();
   void updateFrameState(float dt);
 
@@ -62,6 +76,7 @@ class Renderer {
   IDirect3DPixelShader9* m_raysPs = nullptr;
   IDirect3DPixelShader9* m_waterPs = nullptr;
   IDirect3DPixelShader9* m_maskPs = nullptr;
+  IDirect3DPixelShader9* m_textMaskPs = nullptr;
   IDirect3DPixelShader9* m_copyPs = nullptr;
   IDirect3DPixelShader9* m_shadowPs = nullptr;
   IDirect3DPixelShader9* m_aoPs = nullptr;
@@ -85,6 +100,8 @@ class Renderer {
   IDirect3DSurface9* m_sceneSurf = nullptr;
   UINT m_maskW = 0, m_maskH = 0;
   unsigned m_maskFrame = ~0u;               // frame the mask was cleared / drawn in
+  unsigned m_shadowRecvFrame = ~0u;         // frame the shadow receiver pass ran in
+  unsigned m_waterPassFrame = ~0u;          // frame the water pass ran in
   // unit shadow map (D3DPOOL_DEFAULT)
   IDirect3DTexture9* m_shadowTex = nullptr;   // INTZ depth, sampled by the receiver pass
   IDirect3DSurface9* m_shadowDS = nullptr;

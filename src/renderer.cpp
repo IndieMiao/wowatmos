@@ -14,6 +14,7 @@
 #include "rays_ps.h"
 #include "water_ps.h"
 #include "mask_ps.h"
+#include "textmask_ps.h"
 #include "depthcopy_ps.h"
 #include "shadow_ps.h"
 #include "ao_ps.h"
@@ -128,6 +129,7 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_raysPs = nullptr;
     m_waterPs = nullptr;
     m_maskPs = nullptr;
+    m_textMaskPs = nullptr;
     m_copyPs = nullptr;
     m_shadowPs = nullptr;
     m_aoPs = m_aoBlurPs = m_aoApplyPs = nullptr;
@@ -190,6 +192,9 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     safeRelease(m_maskPs);
     safeRelease(m_copyPs);
   }
+
+  if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_textmask_ps), &m_textMaskPs)))
+    WA_LOG("renderer: text mask shader failed, names may get fogged");
 
   // 64^3 tileable value noise for the fog patches (L8, managed: survives Reset)
   {
@@ -365,6 +370,7 @@ void Renderer::releaseAll() {
   safeRelease(m_raysPs);
   safeRelease(m_waterPs);
   safeRelease(m_maskPs);
+  safeRelease(m_textMaskPs);
   safeRelease(m_copyPs);
   safeRelease(m_shadowPs);
   safeRelease(m_aoPs);
@@ -1050,6 +1056,12 @@ void Renderer::captureBed(IDirect3DDevice9* dev) {
 
 // ---------------------------------------------------------------- ambient occlusion
 void Renderer::onOpaqueDone(IDirect3DDevice9* dev) {
+  onOpaqueDoneAo(dev);
+  // unit shadows on the opaque world only (particles, water and names come later)
+  if (m_shadowRecvFrame != g_capture.frameId && m_shadowFrame == g_capture.frameId) midFramePasses(dev, kPassShadow);
+}
+
+void Renderer::onOpaqueDoneAo(IDirect3DDevice9* dev) {
   // mid-frame needs the swap mode (our INTZ is the depth buffer being drawn)
   if (!g_cfg.enabled || !g_cfg.aoEnabled || !m_aoPs || m_mode != 2 || !m_depthTex || !m_stateBlock || dev != m_dev ||
       m_failed || m_aoFrame == g_capture.frameId)
@@ -1251,12 +1263,9 @@ void Renderer::drawAo(IDirect3DDevice9* dev) {
   }
 }
 
-void Renderer::drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
-                             UINT start, UINT prims) {
-  if (!g_cfg.enabled || !g_cfg.waterEnabled || !m_maskPs || m_failed || dev != m_dev) return;
-
-  IDirect3DSurface9* rt = nullptr;
-  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+// The mask target (full size, A8R8G8B8): red = water surfaces, green = name
+// text. Created with the scene copy, cleared at its first use in a frame.
+bool Renderer::beginMask(IDirect3DDevice9* dev, IDirect3DSurface9* rt) {
   D3DSURFACE_DESC desc{};
   rt->GetDesc(&desc);
   if (!m_maskTex || desc.Width != m_maskW || desc.Height != m_maskH) {
@@ -1270,31 +1279,41 @@ void Renderer::drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base
         FAILED(dev->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, desc.Format, D3DPOOL_DEFAULT,
                                   &m_sceneTex, nullptr)) ||
         FAILED(m_sceneTex->GetSurfaceLevel(0, &m_sceneSurf))) {
-      WA_LOG("renderer: water targets %ux%u failed", desc.Width, desc.Height);
+      WA_LOG("renderer: mask targets %ux%u failed", desc.Width, desc.Height);
       safeRelease(m_maskSurf);
       safeRelease(m_maskTex);
       safeRelease(m_sceneSurf);
       safeRelease(m_sceneTex);
-      rt->Release();
-      return;
+      m_maskW = m_maskH = 0;
+      return false;
     }
     m_maskW = desc.Width;
     m_maskH = desc.Height;
-    WA_LOG("renderer: water mask %ux%u", desc.Width, desc.Height);
+    m_maskFrame = ~0u;
+    WA_LOG("renderer: mask %ux%u", desc.Width, desc.Height);
   }
+  return true;
+}
 
-  // save what we touch
+// Draws the game's draw call again into the mask with our pixel shader, then
+// puts back what it touched. Depth test against what the draw just wrote.
+void Renderer::replayIntoMask(IDirect3DDevice9* dev, IDirect3DSurface9* rt, IDirect3DPixelShader9* ps, bool text,
+                              D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start, UINT prims) {
   D3DVIEWPORT9 vp;
   dev->GetViewport(&vp);
-  IDirect3DPixelShader9* ps = nullptr;
-  dev->GetPixelShader(&ps);
-  DWORD blend, zwrite, atest, fog, cwrite, srgb;
+  IDirect3DPixelShader9* oldPs = nullptr;
+  dev->GetPixelShader(&oldPs);
+  DWORD blend, zwrite, atest, fog, cwrite, srgb, src, dst, bop, sep;
   dev->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
   dev->GetRenderState(D3DRS_ZWRITEENABLE, &zwrite);
   dev->GetRenderState(D3DRS_ALPHATESTENABLE, &atest);
   dev->GetRenderState(D3DRS_FOGENABLE, &fog);
   dev->GetRenderState(D3DRS_COLORWRITEENABLE, &cwrite);
   dev->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgb);
+  dev->GetRenderState(D3DRS_SRCBLEND, &src);
+  dev->GetRenderState(D3DRS_DESTBLEND, &dst);
+  dev->GetRenderState(D3DRS_BLENDOP, &bop);
+  dev->GetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, &sep);
 
   dev->SetRenderTarget(0, m_maskSurf);  // resets the viewport
   if (m_maskFrame != g_capture.frameId) {
@@ -1304,26 +1323,78 @@ void Renderer::drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base
     dev->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1.f, 0);
   }
   dev->SetViewport(&vp);
-  dev->SetPixelShader(m_maskPs);
-  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
-  dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);  // depth test against the surface just written
+  dev->SetPixelShader(ps);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
   dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
   dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
-  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
   dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+  if (text) {
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_GREEN);
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+  } else {
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED);
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+  }
   dev->DrawIndexedPrimitive(t, base, minIdx, nv, start, prims);
 
   dev->SetRenderTarget(0, rt);
   dev->SetViewport(&vp);
-  dev->SetPixelShader(ps);
+  dev->SetPixelShader(oldPs);
   dev->SetRenderState(D3DRS_ALPHABLENDENABLE, blend);
   dev->SetRenderState(D3DRS_ZWRITEENABLE, zwrite);
   dev->SetRenderState(D3DRS_ALPHATESTENABLE, atest);
   dev->SetRenderState(D3DRS_FOGENABLE, fog);
   dev->SetRenderState(D3DRS_COLORWRITEENABLE, cwrite);
   dev->SetRenderState(D3DRS_SRGBWRITEENABLE, srgb);
-  if (ps) ps->Release();
+  dev->SetRenderState(D3DRS_SRCBLEND, src);
+  dev->SetRenderState(D3DRS_DESTBLEND, dst);
+  dev->SetRenderState(D3DRS_BLENDOP, bop);
+  dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, sep);
+  if (oldPs) oldPs->Release();
+}
+
+void Renderer::drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
+                             UINT start, UINT prims) {
+  if (!g_cfg.enabled || !g_cfg.waterEnabled || !m_maskPs || m_failed || dev != m_dev) return;
+  IDirect3DSurface9* rt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+  if (beginMask(dev, rt)) replayIntoMask(dev, rt, m_maskPs, false, t, base, minIdx, nv, start, prims);
   rt->Release();
+}
+
+void Renderer::drawTextMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
+                            UINT start, UINT prims) {
+  if (!g_cfg.enabled || !g_cfg.fogEnabled || !m_textMaskPs || m_failed || dev != m_dev) return;
+  IDirect3DSurface9* rt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+  if (beginMask(dev, rt)) replayIntoMask(dev, rt, m_textMaskPs, true, t, base, minIdx, nv, start, prims);
+  rt->Release();
+}
+
+// Mid-frame: the camera of this frame so far, our state around the passes,
+// the depth unbound (we sample it).
+void Renderer::midFramePasses(IDirect3DDevice9* dev, int passes) {
+  if (!g_cfg.enabled || !g_cfg.fogEnabled || !m_fogPs || !m_vs || m_mode != 2 || !m_depthTex || !m_stateBlock ||
+      dev != m_dev || m_failed || !g_capture.haveViewport)
+    return;
+  if (!computeCamera()) return;
+  IDirect3DSurface9* ds = nullptr;
+  dev->GetDepthStencilSurface(&ds);
+  m_stateBlock->Capture();
+  setDepthStencilRaw(dev, nullptr);
+  drawFog(dev, passes);
+  setDepthStencilRaw(dev, ds);
+  m_stateBlock->Apply();
+  if (ds) ds->Release();
+}
+
+void Renderer::onWaterDone(IDirect3DDevice9* dev) {
+  if (m_waterPassFrame == g_capture.frameId) return;
+  midFramePasses(dev, kPassWater);
 }
 
 void Renderer::drawRays(IDirect3DDevice9* dev) {
@@ -1404,7 +1475,7 @@ void Renderer::drawRays(IDirect3DDevice9* dev) {
   m_raysValid = true;
 }
 
-void Renderer::drawFog(IDirect3DDevice9* dev) {
+void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   const WorldCapture& c = g_capture;
   const D3DVIEWPORT9& vp = c.viewport;
 
@@ -1539,6 +1610,18 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
   dev->SetSamplerState(1, D3DSAMP_SRGBTEXTURE, FALSE);
 
+  // the mask's green channel (name text) keeps the fog off the names
+  const bool haveMask = m_maskFrame == g_capture.frameId && m_maskTex;
+  consts[6][3] = haveMask ? 1.f : 0.f;
+  dev->SetPixelShaderConstantF(6, &consts[6][0], 1);
+  dev->SetTexture(4, haveMask ? m_maskTex : nullptr);
+  dev->SetSamplerState(4, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(4, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(4, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  dev->SetSamplerState(4, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(4, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(4, D3DSAMP_SRGBTEXTURE, FALSE);
+
   // view 6 (water reflection) keeps the normal blending: the fog pass draws nothing then
   const bool debug = g_cfg.debugView != 0 && g_cfg.debugView != 6;
   dev->SetRenderState(D3DRS_ZENABLE, FALSE);
@@ -1562,7 +1645,9 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
 
   // unit shadows first, multiplied into the scene (before water and fog)
-  if (!debug && m_shadowPs && m_shadowFrame == g_capture.frameId && m_casterCount > 0) {
+  if ((passes & kPassShadow) && m_shadowRecvFrame != g_capture.frameId) m_shadowRecvFrame = g_capture.frameId;
+  else passes &= ~kPassShadow;
+  if ((passes & kPassShadow) && !debug && m_shadowPs && m_shadowFrame == g_capture.frameId && m_casterCount > 0) {
     const float vis = smoothstepf(0.05f, 0.2f, m_lToward[2]) * m_outdoor;
     // shadow reach along the light (depth units): a height drop of shadowReach
     // yards is shadowReach / sin(elevation) yards along the light ray
@@ -1600,7 +1685,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   }
 
   // water first (the fog then covers distant reflections), on the mask drawn this frame
-  if (!debug && m_waterPs && m_waterNormals && m_maskFrame == g_capture.frameId && m_sceneSurf) {
+  if ((passes & kPassWater) && m_waterPassFrame != g_capture.frameId) m_waterPassFrame = g_capture.frameId;
+  else passes &= ~kPassWater;
+  if ((passes & kPassWater) && !debug && m_waterPs && m_waterNormals && m_maskFrame == g_capture.frameId &&
+      m_sceneSurf) {
     IDirect3DSurface9* rt = nullptr;
     if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt) {
       dev->StretchRect(rt, nullptr, m_sceneSurf, nullptr, D3DTEXF_NONE);
@@ -1653,9 +1741,12 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
     dev->SetPixelShader(m_waterPs);
     dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
     dev->SetPixelShader(m_fogPs);
+    dev->SetTexture(4, haveMask ? m_maskTex : nullptr);
+    dev->SetSamplerState(4, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(4, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
   }
 
-  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  if (passes & kPassFog) dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
 }
 
 void Renderer::render(IDirect3DDevice9* dev) {
@@ -1729,7 +1820,8 @@ void Renderer::render(IDirect3DDevice9* dev) {
       setDepthStencilRaw(dev, nullptr);
     }
     drawRays(dev);
-    if (g_cfg.debugView != 7 && g_cfg.debugView != 8) drawFog(dev);
+    // shadows / water normally ran mid-frame; what did not run yet runs here
+    if (g_cfg.debugView != 7 && g_cfg.debugView != 8) drawFog(dev, kPassShadow | kPassWater | kPassFog);
     setDepthStencilRaw(dev, ds);
     if (ds) ds->Release();
   }

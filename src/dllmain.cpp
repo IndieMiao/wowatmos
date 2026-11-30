@@ -129,6 +129,10 @@ void onCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, 
   wa::g_renderer.drawCaster(dev, t, base, minIdx, nv, start, prims, root, rootState, bones, view, proj);
 }
 void onOpaqueDone(IDirect3DDevice9* dev) { wa::g_renderer.onOpaqueDone(dev); }
+void onText(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start, UINT prims) {
+  wa::g_renderer.drawTextMask(dev, t, base, minIdx, nv, start, prims);
+}
+void onWaterDone(IDirect3DDevice9* dev) { wa::g_renderer.onWaterDone(dev); }
 float onBlob(const float center[3]) { return wa::g_renderer.blobKeep(center); }
 void onWater(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start, UINT prims) {
   wa::g_renderer.drawWaterMask(dev, t, base, minIdx, nv, start, prims);
@@ -175,6 +179,8 @@ bool install() {
   wa::setBeforeWaterCallback(&onBeforeWater);
   wa::setCasterCallback(&onCaster);
   wa::setBlobCallback(&onBlob);
+  wa::setTextCallback(&onText);
+  wa::setWaterDoneCallback(&onWaterDone);
   wa::setOpaqueDoneCallback(&onOpaqueDone);
   WA_LOG("hooks installed (RenderWorld 0x%08X, ReleaseD3dResources 0x%08X)", (unsigned)wa::game::kRenderWorld,
          (unsigned)kReleaseD3dResources);

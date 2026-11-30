@@ -15,7 +15,6 @@ float4 c_water4 : register(c28);  // highlight Fresnel: amount, power, boost at 
 float4 c_glint : register(c29);   // direction toward the light the glints reflect, its visibility
 
 sampler2D s_scene : register(s3);    // copy of the frame before this pass
-sampler2D s_mask : register(s4);     // 1 where water was drawn
 sampler2D s_normals : register(s5);  // tileable water normal map, mipmapped
 sampler2D s_bed : register(s6);      // depth before the water was drawn (R32F)
 

@@ -116,6 +116,14 @@ void setCasterCallback(CasterCallback cb);
 // its centre relative to the camera (world axes). Returns how much of it to
 // keep: 1 = as the game draws it, 0 = not at all.
 using BlobCallback = float (*)(const float center[3]);
+// A unit's name text was just drawn (in the world, before our passes).
+using TextCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
+                              UINT start, UINT prims);
+void setTextCallback(TextCallback cb);
+// The game's water surfaces are all drawn (the first other draw after them):
+// the water pass runs now, before particles and names are drawn over it.
+using WaterDoneCallback = void (*)(IDirect3DDevice9* dev);
+void setWaterDoneCallback(WaterDoneCallback cb);
 // The opaque world is complete (the first blended draw after the opaque
 // models): a pass that must not darken transparents (AO) runs now.
 using OpaqueDoneCallback = void (*)(IDirect3DDevice9* dev);
