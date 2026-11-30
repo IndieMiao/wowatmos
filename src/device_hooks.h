@@ -112,6 +112,12 @@ using CasterCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT b
                                 const D3DMATRIX& cameraView, const float gameProj[4][4]);
 void setCasterCallback(CasterCallback cb);
 
+// The game's round blob shadow under a unit is about to be drawn; `center` is
+// its centre relative to the camera (world axes). Returns how much of it to
+// keep: 1 = as the game draws it, 0 = not at all.
+using BlobCallback = float (*)(const float center[3]);
+void setBlobCallback(BlobCallback cb);
+
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);
 void setResetCallback(ResetCallback cb);
 

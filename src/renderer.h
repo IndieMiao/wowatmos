@@ -21,6 +21,10 @@ class Renderer {
                   UINT prims, const float rootBone[3], int rootState, int bones, const D3DMATRIX& cameraView,
                   const float gameProj[4][4]);
 
+  // How much of the game's blob shadow at `center` (camera-relative) to keep:
+  // the complement of our unit shadows' fade there.
+  float blobKeep(const float center[3]) const;
+
   // A water surface was just drawn: draw it again into the water mask.
   void drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
                      UINT prims);

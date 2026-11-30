@@ -60,6 +60,7 @@ SetVSConstFFn oSetVSConstF = nullptr;
 SetVertexShaderFn oSetVertexShader = nullptr;
 IDirect3DVertexShader9* g_curVS = nullptr;
 CasterCallback g_casterCb = nullptr;
+BlobCallback g_blobCb = nullptr;
 D3DMATRIX g_lastCameraView{};  // last non-billboard, non-identity VIEW set (the camera rotation)
 bool g_haveCameraView = false;
 
@@ -435,8 +436,92 @@ HRESULT STDMETHODCALLTYPE hkDrawPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETY
   return oDrawPrimitive(self, t, start, prims);
 }
 
+// ---- the game's round blob shadows
+// Frame log: fixed-function, FVF XYZ|DIFFUSE (no texcoords: generated from the
+// camera-space position through the TEXTURE0 matrix), blended DESTCOLOR/ZERO,
+// no depth write, one draw per unit (terrain triangles under it).
+// Returns: -1 not a blob, else the amount to keep (0..1).
+float blobKeep(IDirect3DDevice9* dev) {
+  DWORD src = 0, dst = 0, fvf = 0;
+  dev->GetRenderState(D3DRS_SRCBLEND, &src);
+  dev->GetRenderState(D3DRS_DESTBLEND, &dst);
+  if (src != D3DBLEND_DESTCOLOR || dst != D3DBLEND_ZERO) return -1.f;
+  dev->GetFVF(&fvf);
+  if (fvf != (D3DFVF_XYZ | D3DFVF_DIFFUSE)) return -1.f;
+  DWORD tci = 0, ttf = 0;
+  dev->GetTextureStageState(0, D3DTSS_TEXCOORDINDEX, &tci);
+  dev->GetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, &ttf);
+  D3DMATRIX V{}, T{};
+  dev->GetTransform(D3DTS_VIEW, &V);
+  dev->GetTransform(D3DTS_TEXTURE0, &T);
+  if ((tci & 0xFFFF0000u) != D3DTSS_TCI_CAMERASPACEPOSITION || (ttf & D3DTTFF_PROJECTED)) {
+    if (g_logActive) WA_LOG("blob: texgen %08lX flags %08lX not understood, kept", tci, ttf);
+    return 1.f;
+  }
+  // uv = (p * VIEW) * TEX, p relative to the camera (the game renders
+  // camera-relative). Solve uv = (0.5, 0.5) for x, y at the player's height.
+  float A[4][2];
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 2; ++c)
+      A[r][c] = V.m[r][0] * T.m[0][c] + V.m[r][1] * T.m[1][c] + V.m[r][2] * T.m[2][c] + V.m[r][3] * T.m[3][c];
+  game::Vec3 cam, pl;
+  float z = 0.f;
+  if (game::cameraPosition(cam) && game::playerPosition(pl)) z = pl.z - cam.z;
+  float b0 = 0.5f - A[2][0] * z - A[3][0], b1 = 0.5f - A[2][1] * z - A[3][1];
+  float det = A[0][0] * A[1][1] - A[1][0] * A[0][1];
+  if (std::fabs(det) < 1e-8f) return 1.f;
+  float center[3] = {(b0 * A[1][1] - A[1][0] * b1) / det, (A[0][0] * b1 - b0 * A[0][1]) / det, z};
+  float keep = g_blobCb ? g_blobCb(center) : 1.f;
+  if (g_logActive)
+    WA_LOG("blob: centre (camera-relative) %.2f %.2f %.2f -> keep %.2f", center[0], center[1], center[2], keep);
+  return keep;
+}
+
+// Draws a blob with only `keep` of its darkening: a free texture stage lerps
+// the colour toward white (DESTCOLOR x white = unchanged).
+HRESULT drawBlobFaded(IDirect3DDevice9* dev, float keep, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
+                      UINT start, UINT prims) {
+  DWORD stage = 1;
+  for (; stage < 4; ++stage) {
+    DWORD op = 0;
+    dev->GetTextureStageState(stage, D3DTSS_COLOROP, &op);
+    if (op == D3DTOP_DISABLE) break;
+  }
+  if (stage >= 4) return oDrawIndexedPrimitive(dev, t, base, minIdx, nv, start, prims);
+  DWORD saved[6] = {}, next = 0, factor = 0;
+  const D3DTEXTURESTAGESTATETYPE st[6] = {D3DTSS_COLOROP, D3DTSS_COLORARG0, D3DTSS_COLORARG1,
+                                          D3DTSS_COLORARG2, D3DTSS_ALPHAOP, D3DTSS_ALPHAARG1};
+  for (int i = 0; i < 6; ++i) dev->GetTextureStageState(stage, st[i], &saved[i]);
+  if (stage + 1 < 8) dev->GetTextureStageState(stage + 1, D3DTSS_COLOROP, &next);
+  dev->GetRenderState(D3DRS_TEXTUREFACTOR, &factor);
+  DWORD a = DWORD(keep * 255.f + 0.5f);
+  oSetRenderState(dev, D3DRS_TEXTUREFACTOR, D3DCOLOR_ARGB(a, 255, 255, 255));
+  dev->SetTextureStageState(stage, D3DTSS_COLOROP, D3DTOP_LERP);
+  dev->SetTextureStageState(stage, D3DTSS_COLORARG0, D3DTA_TFACTOR | D3DTA_ALPHAREPLICATE);
+  dev->SetTextureStageState(stage, D3DTSS_COLORARG1, D3DTA_CURRENT);
+  dev->SetTextureStageState(stage, D3DTSS_COLORARG2, D3DTA_TFACTOR);
+  dev->SetTextureStageState(stage, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+  dev->SetTextureStageState(stage, D3DTSS_ALPHAARG1, D3DTA_CURRENT);
+  if (stage + 1 < 8) dev->SetTextureStageState(stage + 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+  HRESULT hr = oDrawIndexedPrimitive(dev, t, base, minIdx, nv, start, prims);
+  for (int i = 0; i < 6; ++i) dev->SetTextureStageState(stage, st[i], saved[i]);
+  if (stage + 1 < 8) dev->SetTextureStageState(stage + 1, D3DTSS_COLOROP, next);
+  oSetRenderState(dev, D3DRS_TEXTUREFACTOR, factor);
+  return hr;
+}
+
 HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, INT base, UINT minIdx,
                                                  UINT nv, UINT start, UINT prims) {
+  if (g_inWorld && !g_internal && g_alphaBlend && !g_zWrite && !g_curVS && g_cfg.enabled && g_cfg.shadowEnabled &&
+      g_cfg.shadowBlobFade && g_curViewport.MaxZ < 0.97f) {
+    float keep = blobKeep(self);
+    if (keep >= 0.f && keep < 0.995f) {
+      noteWorldDraw();
+      if (g_logActive) logDraw(self, keep <= 0.005f ? "BLOB-" : "BLOB~", t, prims, nv);
+      if (keep <= 0.005f) return D3D_OK;
+      return drawBlobFaded(self, keep, t, base, minIdx, nv, start, prims);
+    }
+  }
   if (g_inWorld && !g_internal) {
     noteWorldDraw();
     // Water surfaces (one 9x9 = 81-vertex grid per map chunk, alpha blended,
@@ -562,6 +647,7 @@ bool frameLogActiveNow() { return g_logActive; }
 
 void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
 void setCasterCallback(CasterCallback cb) { g_casterCb = cb; }
+void setBlobCallback(BlobCallback cb) { g_blobCb = cb; }
 void setBeforeWaterCallback(BeforeWaterCallback cb) { g_beforeWaterCb = cb; }
 
 void worldBegin() {

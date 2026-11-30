@@ -730,6 +730,19 @@ bool Renderer::sunOnScreen(float uv[2], float& fade) const {
 }
 
 // ---------------------------------------------------------------- unit shadows
+float Renderer::blobKeep(const float center[3]) const {
+  if (!g_cfg.enabled || !g_cfg.shadowEnabled || !m_shadowPs || m_failed) return 1.f;
+  const float* L = g_cfg.shadowSource == 1 || !m_lightInit ? m_sunDir : m_lightDir;
+  game::Vec3 cam, player;
+  if (!game::cameraPosition(cam) || !game::playerPosition(player)) return 1.f;
+  // same fades as the receiver pass: light height, indoors, ground distance
+  const float vis = smoothstepf(0.05f, 0.2f, L[2]) * m_outdoor;
+  const float range = g_cfg.shadowRange > 5.f ? g_cfg.shadowRange : 5.f;
+  float dx = cam.x + center[0] - player.x, dy = cam.y + center[1] - player.y;
+  float ground = clampf((1.f - std::sqrt(dx * dx + dy * dy) / range) * 5.f, 0.f, 1.f);
+  return 1.f - ground * vis;
+}
+
 static bool g_logCasters = false;  // set while the frame log runs (see drawCaster)
 // Once per frame, at the first skinned model: the light's frame around the
 // player, the matrix that takes the models' view-space output to the light, and
