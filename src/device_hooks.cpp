@@ -218,7 +218,7 @@ void dumpShader(IDirect3DVertexShader9* vs) {
   char exe[MAX_PATH] = {};
   GetModuleFileNameA(nullptr, exe, MAX_PATH);
   std::string path = exe;
-  path = path.substr(0, path.find_last_of("\/") + 1);
+  path = path.substr(0, path.find_last_of("\\/") + 1);
   char name[64];
   std::snprintf(name, sizeof name, "wowatmos_vs_%p.cso", static_cast<void*>(vs));
   path += name;
