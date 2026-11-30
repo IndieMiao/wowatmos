@@ -56,6 +56,25 @@ bool playerPosition(Vec3& out) {
   return true;
 }
 
+bool groundBelow(const Vec3& p, float& groundZ) {
+  typedef bool(__fastcall* IntersectFn)(const Vec3* p1, const Vec3* p2, int ignored, Vec3* hit, float* distance,
+                                        uint32_t flags);
+  const auto pIntersect = reinterpret_cast<IntersectFn>(0x672170);  // CWorld::Intersect
+  constexpr uint32_t kFlags = 0x100111;  // terrain + objects; 0x100171 can crash in some dungeons (UnitXP_SP3)
+  Vec3 from{p.x, p.y, p.z + 1.f};
+  for (int step = 0; step < 4; ++step) {
+    Vec3 to{from.x, from.y, from.z - 140.f};
+    Vec3 hit{};
+    float distance = 1.f;
+    if (pIntersect(&from, &to, 0, &hit, &distance, kFlags) && distance >= 0.f && distance <= 1.f) {
+      groundZ = from.z + (to.z - from.z) * distance;
+      return true;
+    }
+    from = to;
+  }
+  return false;
+}
+
 bool inForeground() {
   HWND fg = GetForegroundWindow();
   if (!fg) return false;

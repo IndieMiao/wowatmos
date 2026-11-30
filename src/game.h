@@ -26,6 +26,11 @@ bool cameraPosition(Vec3& out);
 // The player character's position (yards, z up); false when not in world.
 bool playerPosition(Vec3& out);
 
+// Height of the ground (terrain, buildings) under a point, by the client's own
+// collision ray (CWorld::Intersect). Searches up to ~560 yards down in 140-yard
+// steps (UnitXP_SP3 notes rays over 150 yards can crash the client).
+bool groundBelow(const Vec3& p, float& groundZ);
+
 // The game window is the foreground window (hotkeys only then).
 bool inForeground();
 

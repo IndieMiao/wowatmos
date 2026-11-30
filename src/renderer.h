@@ -78,6 +78,9 @@ class Renderer {
   D3DMATRIX m_viewRot{};       // camera rotation (VIEW without translation)
   float m_camPos[3] = {0, 0, 0};  // camera position, world yards
   float m_fogBase = 0.0f;
+  float m_groundZ = 0.0f;       // last ground height found under the player
+  bool m_haveGround = false;
+  double m_groundAt = 0.0;      // next ground probe time
   bool m_fogBaseInit = false;
   double m_lastTime = 0.0;
   double m_time = 0.0;

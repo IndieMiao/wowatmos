@@ -407,11 +407,21 @@ void Renderer::updateFrameState(float dt) {
     normalize3(m_sunDir);
   }
 
-  // --- fog base height follows the player's feet, smoothed
+  // --- fog base height follows the ground under the player (not the player:
+  // flying high would lift the fog base into the air and drown the land below)
   game::Vec3 pos;
   float targetBase;
   if (game::playerPosition(pos)) {
-    targetBase = pos.z;
+    if (m_time >= m_groundAt) {
+      m_groundAt = m_time + 0.1;
+      float gz;
+      if (game::groundBelow(pos, gz)) {
+        m_groundZ = gz;
+        m_haveGround = true;
+      }
+    }
+    // higher than the probe reaches: keep the last ground seen
+    targetBase = m_haveGround ? (m_groundZ < pos.z ? m_groundZ : pos.z) : pos.z;
   } else {
     targetBase = m_camPos[2] - 5.f;  // no player: 5 yards under the camera
   }
