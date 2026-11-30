@@ -61,6 +61,33 @@ D3DVIEWPORT9 g_curViewport{};
 bool g_bandDirty = true;
 bool g_fogEnable = false;
 bool g_zWrite = true;
+
+// Camera rotation: the VIEW rotation used by the most world draws this frame.
+// Billboards (sky bodies, particles) set their own VIEW matrices with a fixed
+// axis-swap rotation; picking "the last VIEW" took those now and then, and the
+// world positions then turned with the camera.
+D3DMATRIX g_curView{};
+bool g_curViewUsable = false;  // non-identity, not a billboard basis
+struct ViewTally {
+  D3DMATRIX m;         // rotation (+ the last full translation seen with it)
+  int draws;
+  bool haveFull;
+  D3DMATRIX full;
+};
+ViewTally g_viewTally[4];
+int g_viewTallyN = 0;
+
+bool isBillboardBasis(const D3DMATRIX& m) {
+  return std::fabs(std::fabs(m._13) - 1.f) < 1e-3f && std::fabs(std::fabs(m._21) - 1.f) < 1e-3f &&
+         std::fabs(std::fabs(m._32) - 1.f) < 1e-3f;
+}
+
+bool sameRotation(const D3DMATRIX& a, const D3DMATRIX& b) {
+  for (int r = 0; r < 3; ++r)
+    for (int k = 0; k < 3; ++k)
+      if (std::fabs(a.m[r][k] - b.m[r][k]) > 1e-3f) return false;
+  return true;
+}
 bool g_alphaBlend = false;
 int g_waterDraws = 0;  // this frame, for the frame log
 WaterCallback g_waterCb = nullptr;
@@ -87,6 +114,24 @@ bool isIdentity3x3(const D3DMATRIX& m) {
 // current viewport depth range, and counts the fog colour.
 void noteWorldDraw() {
   WorldCapture& c = g_capture;
+  if (g_curViewUsable && g_curViewport.MaxZ < 0.97f) {
+    int i = 0;
+    for (; i < g_viewTallyN; ++i)
+      if (sameRotation(g_viewTally[i].m, g_curView)) break;
+    if (i == g_viewTallyN && g_viewTallyN < 4) {
+      g_viewTally[i].m = g_curView;
+      g_viewTally[i].draws = 0;
+      g_viewTally[i].haveFull = false;
+      ++g_viewTallyN;
+    }
+    if (i < g_viewTallyN) {
+      ++g_viewTally[i].draws;
+      if (std::fabs(g_curView._41) + std::fabs(g_curView._42) + std::fabs(g_curView._43) > 1.f) {
+        g_viewTally[i].full = g_curView;
+        g_viewTally[i].haveFull = true;
+      }
+    }
+  }
   // the sky dome is drawn in viewport depth ranges at 0.975 and above
   if (g_curViewport.MinZ >= 0.97f) ++c.skyDraws;
   if (g_bandDirty && g_curProjPersp) {
@@ -218,22 +263,18 @@ HRESULT STDMETHODCALLTYPE hkSetTransform(IDirect3DDevice9* self, D3DTRANSFORMSTA
   }
   if (g_inWorld && !g_internal && m) {
     // a sky body's billboard matrix: rotation = fixed axis swap (|_13|, |_21|, |_32| = 1)
-    bool celestial = t == D3DTS_VIEW && std::fabs(std::fabs(m->_13) - 1.f) < 1e-3f &&
-                     std::fabs(std::fabs(m->_21) - 1.f) < 1e-3f && std::fabs(std::fabs(m->_32) - 1.f) < 1e-3f &&
-                     g_curViewport.MinZ >= 0.97f;
+    bool billboard = t == D3DTS_VIEW && isBillboardBasis(*m);
+    bool celestial = billboard && g_curViewport.MinZ >= 0.97f;
+    if (t == D3DTS_VIEW) {
+      g_curView = *m;
+      g_curViewUsable = !billboard && !isIdentity3x3(*m);
+    }
     if (celestial) {
       if (g_capture.bodyCount < WorldCapture::kMaxBodies) {
         D3DVECTOR& b = g_capture.bodies[g_capture.bodyCount++];
         b.x = m->_41;
         b.y = m->_42;
         b.z = m->_43;
-      }
-    } else if (t == D3DTS_VIEW && !isIdentity3x3(*m)) {
-      g_capture.viewRotation = *m;
-      g_capture.haveRotation = true;
-      if (std::fabs(m->_41) + std::fabs(m->_42) + std::fabs(m->_43) > 1.f) {
-        g_capture.fullView = *m;
-        g_capture.haveFullView = true;
       }
     }
     if (g_logActive && (t == D3DTS_VIEW || t == D3DTS_PROJECTION)) {
@@ -421,6 +462,7 @@ void worldBegin() {
   g_bedDone = false;
   g_fogTallyN = 0;
   g_waterDraws = 0;
+  g_viewTallyN = 0;
   g_bandDirty = true;  // the first draw re-registers the current band
   if (g_logArmed) {
     g_logArmed = false;
@@ -432,6 +474,17 @@ void worldBegin() {
 
 void worldEnd() {
   WorldCapture& c = g_capture;
+  int bestView = -1;
+  for (int i = 0; i < g_viewTallyN; ++i)
+    if (bestView < 0 || g_viewTally[i].draws > g_viewTally[bestView].draws) bestView = i;
+  if (bestView >= 0) {
+    c.viewRotation = g_viewTally[bestView].m;
+    c.haveRotation = true;
+    if (g_viewTally[bestView].haveFull) {
+      c.fullView = g_viewTally[bestView].full;
+      c.haveFullView = true;
+    }
+  }
   int best = -1;
   for (int i = 0; i < g_fogTallyN; ++i)
     if (best < 0 || g_fogTally[i].count > g_fogTally[best].count) best = i;
@@ -446,6 +499,10 @@ void worldEnd() {
          g_waterDraws);
   WA_LOG("capture: rotation=%d fullView=%d viewport=%d sun=%d fog=%d bands=%d", c.haveRotation, c.haveFullView,
          c.haveViewport, c.haveSun, c.haveFog, c.bandCount);
+  for (int i = 0; i < g_viewTallyN; ++i) {
+    WA_LOG("  view rotation candidate %d: %d draws%s", i, g_viewTally[i].draws, i == bestView ? " (chosen)" : "");
+    logMatrix("    ", g_viewTally[i].m);
+  }
   logMatrix("view rotation", c.viewRotation);
   logMatrix("full view", c.fullView);
   for (int i = 0; i < c.bandCount; ++i) {
