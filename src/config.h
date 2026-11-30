@@ -53,6 +53,7 @@ struct Config {
 
   // [water] sun highlight and screen-space reflection on water surfaces
   bool waterEnabled = true;
+  bool waterHighlightEnabled = true;  // the sun / moon glints on the water
   float waterHighlight = 0.8f;   // strength of the sun / moon highlight
   float waterShininess = 300.f;  // highlight tightness (higher = smaller, sharper glints)
   float waterReflection = 0.7f;  // 0..1 strength of the screen-space reflection (times Fresnel)

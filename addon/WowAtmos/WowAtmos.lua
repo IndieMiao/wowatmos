@@ -92,6 +92,7 @@ local GROUPS = {
   {
     name = "Water glints",
     desc = "The sun and moon reflected on the water.",
+    checks = { { "water.highlightEnabled", "Enabled" } },
     sliders = {
       { "water.highlight",             "Strength",               0,   5,    0.1 },
       { "water.shininess",             "Sharpness",              20,  2000, 20 },

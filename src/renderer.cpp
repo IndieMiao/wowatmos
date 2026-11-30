@@ -1023,7 +1023,8 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
     D3DCOLOR deep = g_cfg.waterDeepColor;
     const bool haveBed = m_bedFrame == g_capture.frameId && m_bedTex && g_cfg.waterDepthDensity > 0.f;
     const float wc[5][4] = {
-        {g_cfg.waterHighlight * m_outdoor, g_cfg.waterShininess > 1.f ? g_cfg.waterShininess : 1.f,
+        {g_cfg.waterHighlightEnabled ? g_cfg.waterHighlight * m_outdoor : 0.f,
+         g_cfg.waterShininess > 1.f ? g_cfg.waterShininess : 1.f,
          clampf(g_cfg.waterReflection, 0.f, 1.f), g_cfg.waterRipple},
         {1.f / ((g_cfg.waterRippleSize > 0.1f ? g_cfg.waterRippleSize : 0.1f) * 8.f),
          clampf(g_cfg.waterHighlightRipple, 0.f, 1.f), g_cfg.waterSsrDistance, g_cfg.waterDepthDensity},
