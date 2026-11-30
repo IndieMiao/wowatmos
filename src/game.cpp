@@ -75,6 +75,32 @@ bool groundBelow(const Vec3& p, float& groundZ) {
   return false;
 }
 
+int listUnits(UnitInfo* out, int maxCount) {
+  // object manager walk, as in UnitXP_SP3 targeting.cpp
+  uintptr_t objects = *reinterpret_cast<uintptr_t*>(0xB41414);
+  if (!valid(objects)) return 0;
+  uintptr_t i = *reinterpret_cast<uintptr_t*>(objects + 0xAC);
+  int n = 0;
+  int guard = 0;
+  while (valid(i) && n < maxCount && ++guard < 5000) {
+    int type = *reinterpret_cast<int*>(i + 0x14);
+    if (type == 3 || type == 4) {
+      uintptr_t vtbl = *reinterpret_cast<uintptr_t*>(i);
+      uintptr_t fn = valid(vtbl) ? *reinterpret_cast<uintptr_t*>(vtbl + 0x14) : 0;
+      if (valid(fn)) {
+        Vec3 p{};
+        reinterpret_cast<UnitGetPositionFn>(fn)(i, &p);
+        float r = 0.f;
+        uintptr_t attr = *reinterpret_cast<uintptr_t*>(i + 0x110);
+        if (valid(attr)) r = *reinterpret_cast<float*>(attr + 0x1EC);
+        out[n++] = UnitInfo{p, r, type};
+      }
+    }
+    i = *reinterpret_cast<uintptr_t*>(*reinterpret_cast<intptr_t*>(objects + 0xA4) + i + 4);
+  }
+  return n;
+}
+
 bool inForeground() {
   HWND fg = GetForegroundWindow();
   if (!fg) return false;

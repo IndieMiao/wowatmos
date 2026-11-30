@@ -18,6 +18,7 @@ const struct DeviceSlots g_deviceSlots = {
   SLOT(SetViewport),
   SLOT(SetLight),
   SLOT(SetRenderState),
+  SLOT(SetVertexShaderConstantF),
   SLOT(DrawPrimitive),
   SLOT(DrawIndexedPrimitive),
   SLOT(DrawPrimitiveUP),

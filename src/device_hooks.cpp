@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "config.h"
+#include "game.h"
 #include "log.h"
 #include "vtbl_index.h"
 
@@ -35,6 +36,7 @@ typedef HRESULT(STDMETHODCALLTYPE* SetTransformFn)(IDirect3DDevice9*, D3DTRANSFO
 typedef HRESULT(STDMETHODCALLTYPE* SetViewportFn)(IDirect3DDevice9*, const D3DVIEWPORT9*);
 typedef HRESULT(STDMETHODCALLTYPE* SetLightFn)(IDirect3DDevice9*, DWORD, const D3DLIGHT9*);
 typedef HRESULT(STDMETHODCALLTYPE* SetRenderStateFn)(IDirect3DDevice9*, D3DRENDERSTATETYPE, DWORD);
+typedef HRESULT(STDMETHODCALLTYPE* SetVSConstFFn)(IDirect3DDevice9*, UINT, const float*, UINT);
 typedef HRESULT(STDMETHODCALLTYPE* DrawPrimitiveFn)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
 typedef HRESULT(STDMETHODCALLTYPE* DrawIndexedPrimitiveFn)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 typedef HRESULT(STDMETHODCALLTYPE* DrawPrimitiveUPFn)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT);
@@ -50,6 +52,12 @@ SetTransformFn oSetTransform = nullptr;
 SetViewportFn oSetViewport = nullptr;
 SetLightFn oSetLight = nullptr;
 SetRenderStateFn oSetRenderState = nullptr;
+SetVSConstFFn oSetVSConstF = nullptr;
+
+// mirror of the first vertex shader constants (for the frame log)
+constexpr int kVsMirror = 32;
+float g_vsConst[kVsMirror][4] = {};
+int g_vsDrawsLogged = 0;
 DrawPrimitiveFn oDrawPrimitive = nullptr;
 DrawIndexedPrimitiveFn oDrawIndexedPrimitive = nullptr;
 DrawPrimitiveUPFn oDrawPrimitiveUP = nullptr;
@@ -233,6 +241,12 @@ void logDraw(IDirect3DDevice9* dev, const char* kind, D3DPRIMITIVETYPE type, UIN
          world._41, world._42, world._43, view._41, view._42, view._43,
          vp.X, vp.Y, vp.Width, vp.Height, vp.MinZ, vp.MaxZ);
 
+  if (vs && g_vsDrawsLogged < 40) {
+    ++g_vsDrawsLogged;
+    for (int r = 0; r < 12; ++r)
+      WA_LOG("    c%-2d %10.4f %10.4f %10.4f %10.4f", r, g_vsConst[r][0], g_vsConst[r][1], g_vsConst[r][2],
+             g_vsConst[r][3]);
+  }
   if (decl) decl->Release();
   if (vs) vs->Release();
   if (ps) ps->Release();
@@ -346,6 +360,15 @@ HRESULT STDMETHODCALLTYPE hkSetRenderState(IDirect3DDevice9* self, D3DRENDERSTAT
   return oSetRenderState(self, s, v);
 }
 
+HRESULT STDMETHODCALLTYPE hkSetVSConstF(IDirect3DDevice9* self, UINT start, const float* data, UINT count) {
+  if (!g_internal && data) {
+    for (UINT r = 0; r < count && start + r < UINT(kVsMirror); ++r)
+      for (int k = 0; k < 4; ++k) g_vsConst[start + r][k] = data[r * 4 + k];
+    if (g_logActive) WA_LOG("SetVertexShaderConstantF c%u..c%u (%u regs)", start, start + count - 1, count);
+  }
+  return oSetVSConstF(self, start, data, count);
+}
+
 HRESULT STDMETHODCALLTYPE hkDrawPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT start, UINT prims) {
   if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DP", t, prims, 0);
@@ -440,6 +463,7 @@ void hookDevice(IDirect3DDevice9* dev) {
   patchSlot(vtbl, s.SetViewport, &hkSetViewport, oSetViewport);
   patchSlot(vtbl, s.SetLight, &hkSetLight, oSetLight);
   patchSlot(vtbl, s.SetRenderState, &hkSetRenderState, oSetRenderState);
+  patchSlot(vtbl, s.SetVertexShaderConstantF, &hkSetVSConstF, oSetVSConstF);
   patchSlot(vtbl, s.DrawPrimitive, &hkDrawPrimitive, oDrawPrimitive);
   patchSlot(vtbl, s.DrawIndexedPrimitive, &hkDrawIndexedPrimitive, oDrawIndexedPrimitive);
   patchSlot(vtbl, s.DrawPrimitiveUP, &hkDrawPrimitiveUP, oDrawPrimitiveUP);
@@ -478,6 +502,7 @@ void worldBegin() {
     g_logArmed = false;
     g_logActive = true;
     g_logDraws = 0;
+    g_vsDrawsLogged = 0;
     WA_LOG("==== frame log begin (RenderWorld) ====");
   }
 }
@@ -529,6 +554,18 @@ void worldEnd() {
   for (int i = 0; i < c.bodyCount; ++i)
     WA_LOG("  sky body %d at camera-space (%.2f %.2f %.2f)", i, c.bodies[i].x, c.bodies[i].y, c.bodies[i].z);
   WA_LOG("  fog start %.1f end %.1f", c.fogStart, c.fogEnd);
+  {
+    game::UnitInfo units[64];
+    int n = game::listUnits(units, 64);
+    game::Vec3 cam{};
+    bool haveCam = game::cameraPosition(cam);
+    WA_LOG("  %d units (camera %.2f %.2f %.2f)", n, cam.x, cam.y, cam.z);
+    for (int i = 0; i < n; ++i)
+      WA_LOG("  unit %2d type %d at (%.2f %.2f %.2f) radius %.2f, camera-relative (%.2f %.2f %.2f)", i, units[i].type,
+             units[i].pos.x, units[i].pos.y, units[i].pos.z, units[i].radius, units[i].pos.x - cam.x,
+             units[i].pos.y - cam.y, units[i].pos.z - cam.z);
+    (void)haveCam;
+  }
 }
 
 }  // namespace wa

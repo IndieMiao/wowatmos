@@ -31,6 +31,16 @@ bool playerPosition(Vec3& out);
 // steps (UnitXP_SP3 notes rays over 150 yards can crash the client).
 bool groundBelow(const Vec3& p, float& groundZ);
 
+// A unit (player, NPC, creature) in the object manager.
+struct UnitInfo {
+  Vec3 pos;       // feet position, world yards
+  float radius;   // bounding radius (yards), 0 when unknown
+  int type;       // 3 = unit (NPC / creature), 4 = player
+};
+
+// Visible units, up to maxCount; returns how many were written.
+int listUnits(UnitInfo* out, int maxCount);
+
 // The game window is the foreground window (hotkeys only then).
 bool inForeground();
 
