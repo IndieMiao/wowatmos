@@ -1395,8 +1395,9 @@ void Renderer::midFramePasses(IDirect3DDevice9* dev, int passes) {
   // the world viewport is often set once before RenderWorld: take the current one (as render() does)
   WorldCapture& c = g_capture;
   if (!c.haveViewport && SUCCEEDED(dev->GetViewport(&c.viewport))) c.haveViewport = true;
+  if (!c.haveRotation) rotationSoFar();
   if (!c.haveViewport || c.bandCount == 0 || !computeCamera()) {
-    if (frameLogActiveNow()) WA_LOG("mid-frame passes %d skipped (viewport %d, bands %d)", passes, c.haveViewport, c.bandCount);
+    if (frameLogActiveNow()) WA_LOG("mid-frame passes %d skipped (viewport %d, bands %d, rotation %d)", passes, c.haveViewport, c.bandCount, c.haveRotation);
     return;
   }
   IDirect3DSurface9* ds = nullptr;

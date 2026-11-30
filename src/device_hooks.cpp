@@ -737,6 +737,23 @@ void worldBegin() {
   }
 }
 
+// The camera rotation from the draws so far (mid-frame passes; worldEnd decides
+// again with the whole frame).
+bool rotationSoFar() {
+  WorldCapture& c = g_capture;
+  int bestView = -1;
+  for (int i = 0; i < g_viewTallyN; ++i)
+    if (bestView < 0 || g_viewTally[i].draws > g_viewTally[bestView].draws) bestView = i;
+  if (bestView < 0) return false;
+  c.viewRotation = g_viewTally[bestView].m;
+  c.haveRotation = true;
+  if (g_viewTally[bestView].haveFull) {
+    c.fullView = g_viewTally[bestView].full;
+    c.haveFullView = true;
+  }
+  return true;
+}
+
 void worldEnd() {
   WorldCapture& c = g_capture;
   int bestView = -1;

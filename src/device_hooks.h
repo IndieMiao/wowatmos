@@ -127,6 +127,8 @@ void setWaterDoneCallback(WaterDoneCallback cb);
 // The opaque world is complete (the first blended draw after the opaque
 // models): a pass that must not darken transparents (AO) runs now.
 using OpaqueDoneCallback = void (*)(IDirect3DDevice9* dev);
+// Fills g_capture's camera rotation from the draws seen so far this frame.
+bool rotationSoFar();
 void setOpaqueDoneCallback(OpaqueDoneCallback cb);
 void setBlobCallback(BlobCallback cb);
 
