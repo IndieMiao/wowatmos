@@ -79,7 +79,7 @@ local GROUPS = {
   {
     name = "Unit shadows",
     desc = "Sun shadows of players, NPCs, creatures and mounts (scenery keeps the game's own shading).",
-    checks = { { "shadow.enabled", "Enabled" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.blobFade", "Hide game blob shadows in range" } },
+    checks = { { "shadow.enabled", "Enabled" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" } },
     sliders = {
       { "shadow.strength",   "Strength",               0,     1,     0.05 },
       { "shadow.range",      "Range (yards)",          10,    120,   5 },
@@ -286,11 +286,14 @@ local function BuildPage(parent, group)
 
   local y = -60
   if group.checks then
+    -- two per row, like the sliders (long labels ran into each other)
+    local n = 0
     for i, def in ipairs(group.checks) do
       local c = MakeCheck(page, def)
-      c:SetPoint("TOPLEFT", page, "TOPLEFT", 16 + (i - 1) * 140, y)
+      c:SetPoint("TOPLEFT", page, "TOPLEFT", 16 + math.mod(i - 1, 2) * 272, y - math.floor((i - 1) / 2) * 26)
+      n = i
     end
-    y = y - 36
+    if n > 0 then y = y - 10 - math.ceil(n / 2) * 26 end
   end
 
   for i, def in ipairs(group.sliders) do

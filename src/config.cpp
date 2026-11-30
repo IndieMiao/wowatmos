@@ -86,6 +86,7 @@ static const Entry kEntries[] = {
   E("shadow", "size", Int, shadowSize, "shadow map texels per side (1024 / 2048 / 4096)"),
   E("shadow", "softness", Float, shadowSoftness, "edge softness, in shadow map texels"),
   E("shadow", "bias", Float, shadowBias, "yards of slack against speckle on lit surfaces"),
+  E("shadow", "hideBlobs", Bool, shadowBlobHide, "1 = never draw the game's round blob shadows under units (AO and unit shadows replace them); 0 = see blobFade"),
   E("shadow", "blobFade", Bool, shadowBlobFade, "fade out the game's round blob shadows where unit shadows are drawn (they stay beyond the range, indoors and at night without light)"),
   E("shadow", "reach", Float, shadowReach, "yards (in height) a unit's shadow falls below it; keeps a unit on a roof or bridge from also shadowing the ground under it"),
   E("shadow", "minElevation", Float, shadowMinElevation, "degrees: the shadow light is never lower than this, so shadows stay short when the sun is low (0 = follow the sun)"),

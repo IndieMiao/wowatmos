@@ -791,6 +791,7 @@ bool Renderer::sunOnScreen(float uv[2], float& fade) const {
 
 // ---------------------------------------------------------------- unit shadows
 float Renderer::blobKeep(const float center[3]) const {
+  if (g_cfg.enabled && g_cfg.shadowBlobHide) return 0.f;  // AO gives the contact darkening instead
   if (!g_cfg.enabled || !g_cfg.shadowEnabled || !m_shadowPs || m_failed) return 1.f;
   const float* L = g_cfg.shadowSource == 1 || !m_lightInit ? m_sunDir : m_lightDir;
   game::Vec3 cam, player;

@@ -76,6 +76,7 @@ struct Config {
   int shadowSize = 2048;         // shadow map texels per side
   float shadowSoftness = 1.5f;   // filter radius in texels
   float shadowBias = 0.05f;      // yards of slack against self-shadowing speckle
+  bool shadowBlobHide = true;    // never draw the game's round blob shadows (AO and unit shadows replace them)
   bool shadowBlobFade = true;    // hide the game's round blob shadows where ours are drawn, keep them beyond
   float shadowReach = 5.f;       // yards (height) below a unit its shadow can fall; deeper surfaces stay lit
   float shadowMinElevation = 30.f; // degrees: shadows never fall flatter than this (shorter shadows at dawn / dusk)

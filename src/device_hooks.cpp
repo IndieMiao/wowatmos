@@ -550,8 +550,8 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
                                                  UINT nv, UINT start, UINT prims) {
   if (g_inWorld && !g_internal && g_curVS && g_zWrite && !g_alphaBlend && g_curViewport.MaxZ < 0.97f)
     g_opaqueModelSeen = true;
-  if (g_inWorld && !g_internal && g_alphaBlend && !g_zWrite && !g_curVS && g_cfg.enabled && g_cfg.shadowEnabled &&
-      g_cfg.shadowBlobFade && g_curViewport.MaxZ < 0.97f) {
+  if (g_inWorld && !g_internal && g_alphaBlend && !g_zWrite && !g_curVS && g_cfg.enabled &&
+      (g_cfg.shadowBlobHide || (g_cfg.shadowEnabled && g_cfg.shadowBlobFade)) && g_curViewport.MaxZ < 0.97f) {
     float keep = blobKeep(self);
     if (keep >= 0.f && keep < 0.995f) {
       noteWorldDraw();
