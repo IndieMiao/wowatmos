@@ -856,7 +856,7 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   // light basis: forward = the way the light travels
   for (int i = 0; i < 3; ++i) {
     m_lToward[i] = Lc[i];
-    m_lFwd[i] = -L[i];
+    m_lFwd[i] = -Lc[i];
   }
   float up[3] = {0, 0, 1};
   float r[3] = {m_lFwd[1] * up[2] - m_lFwd[2] * up[1], m_lFwd[2] * up[0] - m_lFwd[0] * up[2],
