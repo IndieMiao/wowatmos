@@ -37,6 +37,7 @@ struct WorldCapture {
   // Sun and moon sprites of the sky: each is drawn with its own VIEW matrix whose
   // rotation is a fixed axis swap and whose translation is the body's position
   // in camera space (frame log, 1.12.1).
+  int skyDraws = 0;  // draws in the sky dome's depth range: none = indoors (the client skips the sky)
   static constexpr int kMaxBodies = 4;
   int bodyCount = 0;
   D3DVECTOR bodies[kMaxBodies]{};  // camera-space positions
@@ -54,6 +55,7 @@ struct WorldCapture {
     // keep last frame's values as a fallback; only the flags say "fresh"
     haveRotation = haveFullView = haveViewport = haveSun = haveFog = false;
     bodyCount = 0;
+    skyDraws = 0;
     bandCount = 0;
   }
 };

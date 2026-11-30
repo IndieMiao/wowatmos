@@ -51,6 +51,9 @@ static const Entry kEntries[] = {
   E("fog2", "falloff", Float, fog2Falloff, "second layer: 1/yards; small = barely thins with height, so it grows with distance"),
   E("fog2", "heightOffset", Float, fog2HeightOffset, "second layer: base height relative to your feet"),
 
+  E("general", "indoorAmount", Float, indoorAmount, "0..1: how much of the effects stays indoors (caves, buildings: the client draws no sky there)"),
+  E("general", "indoorFade", Float, indoorFade, "seconds to fade between outdoors and indoors"),
+
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
   E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),

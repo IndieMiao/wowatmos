@@ -407,6 +407,19 @@ void Renderer::updateFrameState(float dt) {
     normalize3(m_sunDir);
   }
 
+  // --- indoors: the client draws no sky at all there
+  {
+    bool outdoor = c.skyDraws > 0;
+    float target = outdoor ? 1.f : 0.f;
+    float k = g_cfg.indoorFade > 0.f ? clampf(dt / g_cfg.indoorFade, 0.f, 1.f) : 1.f;
+    if (m_outdoor < target) m_outdoor = clampf(m_outdoor + k, 0.f, target);
+    else if (m_outdoor > target) m_outdoor = clampf(m_outdoor - k, target, 1.f);
+    if (outdoor != m_wasOutdoor) {
+      m_wasOutdoor = outdoor;
+      WA_LOG("renderer: %s", outdoor ? "outdoors (sky drawn)" : "indoors (no sky drawn)");
+    }
+  }
+
   // --- fog base height follows the ground under the player (not the player:
   // flying high would lift the fog base into the air and drown the land below)
   game::Vec3 pos;
@@ -641,7 +654,9 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[7][1] = g_cfg.fogFalloff;
   consts[7][2] = m_fogBase + g_cfg.fogHeightOffset;
   consts[7][3] = g_cfg.fogStartDistance;
-  consts[8][0] = clampf(g_cfg.fogMaxOpacity, 0.f, 1.f);
+  // indoors the fog fades out with the cap on its opacity
+  const float presence = g_cfg.indoorAmount + (1.f - clampf(g_cfg.indoorAmount, 0.f, 1.f)) * m_outdoor;
+  consts[8][0] = clampf(g_cfg.fogMaxOpacity, 0.f, 1.f) * presence;
   consts[8][1] = g_cfg.fogMaxDistance;
   consts[8][2] = g_cfg.fogMaxDistance * clampf(g_cfg.fogSkyAmount, 0.f, 1.f);
   consts[8][3] = clampf(g_cfg.fogSunG, 0.f, 0.95f);
@@ -652,7 +667,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[9][2] = float(fc & 0xFF) / 255.f * g_cfg.fogBrightness;
 
   if (m_raysValid) {
-    float k = g_cfg.raysIntensity * m_raysFade;
+    float k = g_cfg.raysIntensity * m_raysFade * m_outdoor;
     consts[20][0] = m_sunColor[0] * k;
     consts[20][1] = m_sunColor[1] * k;
     consts[20][2] = m_sunColor[2] * k;

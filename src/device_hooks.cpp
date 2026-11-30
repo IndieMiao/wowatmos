@@ -80,6 +80,8 @@ bool isIdentity3x3(const D3DMATRIX& m) {
 // current viewport depth range, and counts the fog colour.
 void noteWorldDraw() {
   WorldCapture& c = g_capture;
+  // the sky dome is drawn in viewport depth ranges at 0.975 and above
+  if (g_curViewport.MinZ >= 0.97f) ++c.skyDraws;
   if (g_bandDirty && g_curProjPersp) {
     g_bandDirty = false;
     float lo = g_curViewport.MinZ, hi = g_curViewport.MaxZ;

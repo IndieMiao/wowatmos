@@ -77,6 +77,8 @@ class Renderer {
   bool m_sunInit = false;
   D3DMATRIX m_viewRot{};       // camera rotation (VIEW without translation)
   float m_camPos[3] = {0, 0, 0};  // camera position, world yards
+  float m_outdoor = 1.0f;       // 1 outdoors .. 0 indoors, faded
+  bool m_wasOutdoor = true;
   float m_fogBase = 0.0f;
   float m_groundZ = 0.0f;       // last ground height found under the player
   bool m_haveGround = false;

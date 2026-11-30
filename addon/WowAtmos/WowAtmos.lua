@@ -26,6 +26,7 @@ local SLIDERS_RIGHT = {
   { "fog.sunScatter",    "Sun glow strength",       0,     1,     0.01 },
   { "fog.sunG",          "Sun glow tightness",      0,     0.95,  0.01 },
   { "fog.heightSmooth",  "Height follow (seconds)", 0,     10,    0.5 },
+  { "general.indoorAmount", "Effects kept indoors", 0,   1,     0.05 },
 }
 
 local SLIDERS_RAYS = {
@@ -149,6 +150,17 @@ function WA.Build()
   f:SetScript("OnDragStart", function() this:StartMoving() end)
   f:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
   f:SetScript("OnShow", WA.Refresh)
+  -- the debug view can also change from the Shift+F11 hotkey: keep the button label current
+  f:SetScript("OnUpdate", function()
+    this.tick = (this.tick or 0) + arg1
+    if this.tick < 0.5 then return end
+    this.tick = 0
+    local api = Api()
+    if api and WA.debugButton then
+      local dv = api.Get("debug.view") or 0
+      WA.debugButton:SetText("Debug view: " .. (DEBUG_NAMES[dv] or dv))
+    end
+  end)
   f:Hide()
   table.insert(UISpecialFrames, "WowAtmosFrame")  -- Escape closes it
 

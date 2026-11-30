@@ -38,6 +38,9 @@ struct Config {
   float fog2Falloff = 0.004f;
   float fog2HeightOffset = 0.0f;
 
+  float indoorAmount = 0.0f;   // 0..1: share of the effects kept indoors (where the client draws no sky)
+  float indoorFade = 1.0f;     // seconds to fade between outdoors and indoors
+
   // [rays] screen-space god rays from the sun
   bool raysEnabled = true;
   float raysIntensity = 0.6f;  // brightness of the shafts
