@@ -878,7 +878,11 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     float dx = w[0] - m_unitPos[i][0], dy = w[1] - m_unitPos[i][1], dz = w[2] - m_unitPos[i][2];
     float h = std::sqrt(dx * dx + dy * dy);
     float r = m_unitRadius[i];
-    unit = h < 1.f + 1.5f * r && dz > -1.f && dz < 3.5f + 4.f * r;
+    // Whole skeletons are units in practice, so they get room for animations
+    // that carry the root away from the unit's position (a horse mount's jump
+    // dropped it for a few frames); rigid pieces stay tight.
+    unit = body ? (h < 2.5f + 1.5f * r && dz > -2.5f && dz < 4.5f + 4.f * r)
+                : (h < 1.f + 1.5f * r && dz > -1.f && dz < 3.5f + 4.f * r);
     if (h < bestH) {
       bestH = h;
       bestV = dz;
