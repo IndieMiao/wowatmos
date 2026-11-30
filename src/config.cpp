@@ -88,6 +88,7 @@ static const Entry kEntries[] = {
   E("shadow", "bias", Float, shadowBias, "yards of slack against speckle on lit surfaces"),
   E("shadow", "blobFade", Bool, shadowBlobFade, "fade out the game's round blob shadows where unit shadows are drawn (they stay beyond the range, indoors and at night without light)"),
   E("shadow", "reach", Float, shadowReach, "yards (in height) a unit's shadow falls below it; keeps a unit on a roof or bridge from also shadowing the ground under it"),
+  E("shadow", "minElevation", Float, shadowMinElevation, "degrees: the shadow light is never lower than this, so shadows stay short when the sun is low (0 = follow the sun)"),
   E("shadow", "source", Int, shadowSource, "0 = the game's light direction (matches the lighting), 1 = the sun / moon drawn in the sky"),
 
   E("haze", "horizonBrightness", Float, hazeHorizonBrightness, "the game's fog colour times this far away (near it is fog.brightness): distant haze is brighter"),

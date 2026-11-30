@@ -814,6 +814,21 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
 
   const float* L = g_cfg.shadowSource == 1 || !m_lightInit ? m_sunDir : m_lightDir;
   if (L[2] < 0.05f) return false;  // light at / under the horizon
+  m_lightVis = smoothstepf(0.05f, 0.2f, L[2]);  // fades with the real light height
+  // Shadows never fall flatter than shadow.minElevation: a low sun stretches
+  // them across the whole map otherwise. Same azimuth, lifted.
+  float Lc[3] = {L[0], L[1], L[2]};
+  {
+    const float minE = clampf(g_cfg.shadowMinElevation, 0.f, 85.f) * 3.14159265f / 180.f;
+    const float sinMin = std::sin(minE);
+    const float h = std::sqrt(L[0] * L[0] + L[1] * L[1]);
+    if (L[2] < sinMin && h > 1e-4f) {
+      const float k = std::cos(minE) / h;
+      Lc[0] = L[0] * k;
+      Lc[1] = L[1] * k;
+      Lc[2] = sinMin;
+    }
+  }
   game::Vec3 player, cam;
   if (!game::playerPosition(player) || !game::cameraPosition(cam)) return false;
 
@@ -840,7 +855,7 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
 
   // light basis: forward = the way the light travels
   for (int i = 0; i < 3; ++i) {
-    m_lToward[i] = L[i];
+    m_lToward[i] = Lc[i];
     m_lFwd[i] = -L[i];
   }
   float up[3] = {0, 0, 1};
@@ -1747,7 +1762,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   if ((passes & kPassShadow) && m_shadowRecvFrame != g_capture.frameId) m_shadowRecvFrame = g_capture.frameId;
   else passes &= ~kPassShadow;
   if ((passes & kPassShadow) && !debug && m_shadowPs && m_shadowFrame == g_capture.frameId && m_casterCount > 0) {
-    const float vis = smoothstepf(0.05f, 0.2f, m_lToward[2]) * m_outdoor;
+    const float vis = m_lightVis * m_outdoor;
     // shadow reach along the light (depth units): a height drop of shadowReach
     // yards is shadowReach / sin(elevation) yards along the light ray
     const float sinElev = m_lToward[2] > 0.2f ? m_lToward[2] : 0.2f;

@@ -116,6 +116,7 @@ class Renderer {
   bool m_shadowFrameOk = false;
   int m_casterCount = 0;
   float m_lRight[3], m_lUp[3], m_lFwd[3], m_lCenter[3], m_lToward[3];
+  float m_lightVis = 1.f;  // shadow visibility from the real light height (before the minimum elevation)
   float m_lRange = 40.f, m_lDepth = 100.f;
   float m_casterProj[4][4] = {};             // c2..c5 for the casters: camera view space -> light clip
   static constexpr int kMaxUnits = 128;
