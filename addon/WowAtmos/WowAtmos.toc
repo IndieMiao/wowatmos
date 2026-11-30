@@ -2,5 +2,6 @@
 ## Title: WowAtmos
 ## Notes: Settings for wowatmos.dll (height fog). /watmos
 ## Author: wowatmos
+## OptionalDeps: pfUI
 ## Version: 0.2
 WowAtmos.lua

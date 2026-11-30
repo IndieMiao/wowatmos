@@ -1,74 +1,111 @@
--- Settings window for wowatmos.dll. The DLL provides the global table WowAtmos
--- (Get/Set/Save/Reload/Defaults); this file must never overwrite it.
--- Lua 5.0 / WoW 1.12 API.
+-- Settings window for wowatmos.dll, grouped by feature, in pfUI's skin when
+-- pfUI is loaded (Blizzard templates otherwise).
+-- The DLL provides the global table WowAtmos (Get/Set/Save/Reload/Defaults);
+-- this file must never overwrite it. Lua 5.0 / WoW 1.12 API.
 
 local WA = {}
-WA.sliders = {}
-WA.checks = {}
+WA.widgets = {}   -- every slider and checkbox, for Refresh
+WA.pages = {}
 WA.updating = false
 
--- key, label, min, max, step
-local SLIDERS_LEFT = {
-  { "fog.density",       "Ground fog density",      0,     0.02,  0.0002 },
-  { "fog.falloff",       "Ground fog falloff",      0.002, 0.3,   0.002 },
-  { "fog.heightOffset",  "Ground fog height",       -50,   100,   1 },
-  { "fog.belowBase",     "Fog floor (yards below)", 0,     100,   1 },
-  { "fog.startDistance", "Fog start distance",      0,     100,   1 },
-  { "fog.maxOpacity",    "Max opacity",             0,     1,     0.01 },
-  { "fog.maxDistance",   "Max distance",            100,   3000,  50 },
-  { "fog.skyAmount",     "Sky fog (x max distance)", 0,    1,     0.05 },
-}
-
-local SLIDERS_RIGHT = {
-  { "fog2.density",      "Distance haze density",   0,     0.01,  0.0001 },
-  { "fog2.falloff",      "Distance haze falloff",   0,     0.05,  0.0005 },
-  { "fog2.heightOffset", "Distance haze height",    -100,  300,   5 },
-  { "fog.brightness",    "Fog brightness",          0,     2,     0.05 },
-  { "fog.sunScatter",    "Sun glow strength",       0,     1,     0.01 },
-  { "fog.sunG",          "Sun glow tightness",      0,     0.95,  0.01 },
-  { "fog.heightSmooth",  "Height follow (seconds)", 0,     10,    0.5 },
-  { "general.indoorAmount", "Effects kept indoors", 0,   1,     0.05 },
-}
-
-local SLIDERS_NOISE = {
-  { "fog.noiseAmount",    "Fog patches amount",     0,     1,     0.05 },
-  { "fog.noiseScale",     "Fog patch size (yards)", 5,     300,   5 },
-  { "fog.noiseFlatten",   "Fog patch flatness",     0.5,   8,     0.25 },
-  { "fog.noiseDetail",    "Fog patch detail",       0,     1,     0.05 },
-  { "fog.noiseWindDir",   "Wind direction",         0,     360,   5 },
-  { "fog.noiseWindSpeed", "Wind speed (yards/s)",   0,     20,    0.5 },
-}
-
-local SLIDERS_RAYS = {
-  { "rays.intensity",    "God rays intensity",      0,     2,     0.05 },
-  { "rays.length",       "God rays length",         0.1,   1,     0.05 },
-  { "rays.decay",        "God rays falloff",        0.9,   0.999, 0.001 },
-  { "rays.angle",        "God rays angle (deg)",    5,     120,   1 },
-}
-
-local SLIDERS_WATER = {
-  { "water.highlight",   "Water sun highlight",     0,     5,     0.1 },
-  { "water.shininess",   "Water highlight sharpness", 20,  2000,  20 },
-  { "water.reflection",  "Water reflection",        0,     1,     0.05 },
-  { "water.ripple",      "Water ripples",           0,     1,     0.05 },
-  { "water.rippleSize",  "Ripple size (yards)",     0.5,   20,    0.5 },
-  { "water.rippleSpeed", "Ripple speed",            0,     1,     0.01 },
-  { "water.highlightRipple", "Sun path width",       0,     1,     0.05 },
-  { "water.highlightFresnel", "Sun glint by view angle", 0, 1,     0.05 },
-  { "water.highlightFresnelPower", "Glint angle curve",  1,  8,     0.25 },
-  { "water.highlightGrazingBoost", "Glint boost (flat view)", 1, 6, 0.1 },
-  { "water.depthDensity", "Underwater depth fog",    0,     1,     0.01 },
-}
-
-local CHECKS = {
-  { "general.enabled", "All effects" },
-  { "fog.enabled",     "Height fog" },
-  { "rays.enabled",    "God rays" },
-  { "water.enabled",   "Water" },
+-- { key, label, min, max, step }
+local GROUPS = {
+  {
+    name = "General",
+    desc = "Master switch and how the effects behave indoors (caves and buildings, where the game draws no sky).",
+    checks = { { "general.enabled", "All effects" } },
+    sliders = {
+      { "general.indoorAmount", "Effects kept indoors",   0,     1,     0.05 },
+      { "general.indoorFade",   "Indoor fade (seconds)",  0,     5,     0.1 },
+      { "fog.heightSmooth",     "Fog height follow (s)",  0,     10,    0.5 },
+    },
+  },
+  {
+    name = "Ground fog",
+    desc = "Fog lying on the ground, thinning with height. Its base follows the ground under you.",
+    checks = { { "fog.enabled", "Enabled" } },
+    sliders = {
+      { "fog.density",       "Density",                 0,     0.02,  0.0002 },
+      { "fog.falloff",       "Height falloff",          0.002, 0.3,   0.002 },
+      { "fog.heightOffset",  "Height (yards)",          -50,   100,   1 },
+      { "fog.belowBase",     "Floor (yards below)",     0,     100,   1 },
+      { "fog.startDistance", "Start distance",          0,     100,   1 },
+      { "fog.maxOpacity",    "Max opacity",             0,     1,     0.01 },
+      { "fog.maxDistance",   "Max distance",            100,   3000,  50 },
+      { "fog.skyAmount",     "Sky fog (x max dist.)",   0,     1,     0.05 },
+      { "fog.brightness",    "Brightness",              0,     2,     0.05 },
+    },
+  },
+  {
+    name = "Distance haze",
+    desc = "A second, thin layer that barely thins with height: it builds up with distance on far terrain.",
+    sliders = {
+      { "fog2.density",      "Density",                 0,     0.01,  0.0001 },
+      { "fog2.falloff",      "Height falloff",          0,     0.05,  0.0005 },
+      { "fog2.heightOffset", "Height (yards)",          -100,  300,   5 },
+    },
+  },
+  {
+    name = "Fog patches",
+    desc = "3D noise in the ground fog: thicker and thinner patches drifting on the wind.",
+    sliders = {
+      { "fog.noiseAmount",    "Amount",                 0,     1,     0.05 },
+      { "fog.noiseScale",     "Patch size (yards)",     5,     300,   5 },
+      { "fog.noiseFlatten",   "Flatness",               0.5,   8,     0.25 },
+      { "fog.noiseDetail",    "Detail",                 0,     1,     0.05 },
+      { "fog.noiseWindDir",   "Wind direction",         0,     360,   5 },
+      { "fog.noiseWindSpeed", "Wind speed (yards/s)",   0,     20,    0.5 },
+    },
+  },
+  {
+    name = "Sun glow",
+    desc = "The fog glowing toward the sun (or moon).",
+    sliders = {
+      { "fog.sunScatter",    "Strength",                0,     1,     0.01 },
+      { "fog.sunG",          "Tightness",               0,     0.95,  0.01 },
+    },
+  },
+  {
+    name = "God rays",
+    desc = "Light shafts from the sun past mountains, trees and buildings; they follow the sun off screen.",
+    checks = { { "rays.enabled", "Enabled" } },
+    sliders = {
+      { "rays.intensity",    "Intensity",               0,     2,     0.05 },
+      { "rays.length",       "Length",                  0.1,   1,     0.05 },
+      { "rays.decay",        "Falloff",                 0.9,   0.999, 0.001 },
+      { "rays.angle",        "Source angle (deg)",      5,     120,   1 },
+    },
+  },
+  {
+    name = "Water",
+    desc = "Reflections, ripples and depth tint on water surfaces.",
+    checks = { { "water.enabled", "Enabled" } },
+    sliders = {
+      { "water.reflection",   "Reflection",             0,     1,     0.05 },
+      { "water.ripple",       "Ripples",                0,     1,     0.05 },
+      { "water.rippleSize",   "Ripple size (yards)",    0.5,   20,    0.5 },
+      { "water.rippleSpeed",  "Ripple speed",           0,     1,     0.01 },
+      { "water.depthDensity", "Underwater depth fog",   0,     1,     0.01 },
+      { "water.ssrDistance",  "Reflection distance",    20,    400,   10 },
+    },
+  },
+  {
+    name = "Water glints",
+    desc = "The sun and moon reflected on the water.",
+    sliders = {
+      { "water.highlight",             "Strength",               0,   5,    0.1 },
+      { "water.shininess",             "Sharpness",              20,  2000, 20 },
+      { "water.highlightRipple",       "Sun path width",         0,   1,    0.05 },
+      { "water.highlightFresnel",      "By view angle",          0,   1,    0.05 },
+      { "water.highlightFresnelPower", "View angle curve",       1,   8,    0.25 },
+      { "water.highlightGrazingBoost", "Boost at flat views",    1,   6,    0.1 },
+    },
+  },
 }
 
 local DEBUG_NAMES = { [0] = "off", "depth", "world grid", "fog opacity", "sun glow", "god rays" }
 
+-- ------------------------------------------------------------------ helpers
 local function Print(msg)
   DEFAULT_CHAT_FRAME:AddMessage("|cff7fbfffWowAtmos|r: " .. msg)
 end
@@ -78,56 +115,39 @@ local function Api()
   return nil
 end
 
+local function Skin()
+  if pfUI and pfUI.api and pfUI.api.CreateBackdrop then return pfUI.api end
+  return nil
+end
+
 local function Format(v, step)
   if step >= 1 then return string.format("%d", v) end
   if step >= 0.01 then return string.format("%.2f", v) end
+  if step >= 0.001 then return string.format("%.3f", v) end
   return string.format("%.4f", v)
 end
 
--- round to the slider step so the ini doesn't fill with float noise
 local function Snap(v, step)
   return math.floor(v / step + 0.5) * step
 end
 
-local function UpdateSliderText(s)
-  getglobal(s:GetName() .. "Text"):SetText(s.label .. ": |cffffffff" .. Format(s:GetValue(), s.step) .. "|r")
+local function Font(fs, size)
+  if pfUI and pfUI.font_default then fs:SetFont(pfUI.font_default, size, "OUTLINE") end
 end
 
-local function MakeSlider(parent, def, x, y)
-  local name = "WowAtmosSlider" .. string.gsub(def[1], "%.", "_")
-  local s = CreateFrame("Slider", name, parent, "OptionsSliderTemplate")
-  s:SetWidth(260)
-  s:SetHeight(16)
-  s:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-  s:SetMinMaxValues(def[3], def[4])
-  s:SetValueStep(def[5])
-  s.key, s.label, s.step = def[1], def[2], def[5]
-  getglobal(name .. "Low"):SetText(Format(def[3], def[5]))
-  getglobal(name .. "High"):SetText(Format(def[4], def[5]))
-  s:SetScript("OnValueChanged", function()
-    UpdateSliderText(this)
-    if WA.updating then return end
-    local api = Api()
-    if api then api.Set(this.key, Snap(this:GetValue(), this.step)) end
-  end)
-  table.insert(WA.sliders, s)
-  return s
-end
-
-local function MakeCheck(parent, def, x, y)
-  local name = "WowAtmosCheck" .. string.gsub(def[1], "%.", "_")
-  local c = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
-  c:SetWidth(24)
-  c:SetHeight(24)
-  c:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-  getglobal(name .. "Text"):SetText(def[2])
-  c.key = def[1]
-  c:SetScript("OnClick", function()
-    local api = Api()
-    if api then api.Set(this.key, this:GetChecked() and 1 or 0) end
-  end)
-  table.insert(WA.checks, c)
-  return c
+local function Backdrop(f, transparent)
+  local api = Skin()
+  if api then
+    api.CreateBackdrop(f, nil, true, transparent and .75 or nil)
+    if api.CreateBackdropShadow then api.CreateBackdropShadow(f) end
+  else
+    f:SetBackdrop({
+      bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+      edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+      tile = true, tileSize = 32, edgeSize = 32,
+      insets = { left = 11, right = 12, top = 12, bottom = 11 },
+    })
+  end
 end
 
 local function MakeButton(parent, label, width, onClick)
@@ -136,124 +156,245 @@ local function MakeButton(parent, label, width, onClick)
   b:SetHeight(22)
   b:SetText(label)
   b:SetScript("OnClick", onClick)
+  local api = Skin()
+  if api and api.SkinButton then api.SkinButton(b) end
   return b
+end
+
+-- ------------------------------------------------------------------ widgets
+local function UpdateSliderText(s)
+  s.title:SetText(s.label .. ":  |cffffffff" .. Format(s:GetValue(), s.step) .. "|r")
+end
+
+local function MakeSlider(parent, def)
+  local name = "WowAtmosSlider" .. string.gsub(def[1], "%.", "_")
+  local s = CreateFrame("Slider", name, parent, "OptionsSliderTemplate")
+  s:SetWidth(240)
+  s:SetHeight(16)
+  s:SetMinMaxValues(def[3], def[4])
+  s:SetValueStep(def[5])
+  s.key, s.label, s.step = def[1], def[2], def[5]
+  s.title = getglobal(name .. "Text")
+  getglobal(name .. "Low"):SetText(Format(def[3], def[5]))
+  getglobal(name .. "High"):SetText(Format(def[4], def[5]))
+  local api = Skin()
+  if api and api.SkinSlider then
+    api.SkinSlider(s)
+    Font(s.title, 12)
+    Font(getglobal(name .. "Low"), 10)
+    Font(getglobal(name .. "High"), 10)
+  end
+  s:SetScript("OnValueChanged", function()
+    UpdateSliderText(this)
+    if WA.updating then return end
+    local a = Api()
+    if a then a.Set(this.key, Snap(this:GetValue(), this.step)) end
+  end)
+  s.kind = "slider"
+  table.insert(WA.widgets, s)
+  return s
+end
+
+local function MakeCheck(parent, def)
+  local name = "WowAtmosCheck" .. string.gsub(def[1], "%.", "_")
+  local c = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
+  c:SetWidth(22)
+  c:SetHeight(22)
+  local text = getglobal(name .. "Text")
+  text:SetText(def[2])
+  local api = Skin()
+  if api and api.SkinCheckbox then
+    api.SkinCheckbox(c, 16)
+    Font(text, 12)
+  end
+  c.key = def[1]
+  c:SetScript("OnClick", function()
+    local a = Api()
+    if a then a.Set(this.key, this:GetChecked() and 1 or 0) end
+  end)
+  c.kind = "check"
+  table.insert(WA.widgets, c)
+  return c
+end
+
+-- ------------------------------------------------------------------ pages
+local function BuildPage(parent, group)
+  local page = CreateFrame("Frame", nil, parent)
+  page:SetAllPoints(parent)
+  page:Hide()
+
+  local title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -12)
+  title:SetText(group.name)
+  Font(title, 16)
+
+  local desc = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+  desc:SetWidth(520)
+  desc:SetJustifyH("LEFT")
+  desc:SetText(group.desc)
+  Font(desc, 11)
+
+  local y = -60
+  if group.checks then
+    for i, def in ipairs(group.checks) do
+      local c = MakeCheck(page, def)
+      c:SetPoint("TOPLEFT", page, "TOPLEFT", 16 + (i - 1) * 140, y)
+    end
+    y = y - 36
+  end
+
+  for i, def in ipairs(group.sliders) do
+    local s = MakeSlider(page, def)
+    local col = math.mod(i - 1, 2)
+    local row = math.floor((i - 1) / 2)
+    s:SetPoint("TOPLEFT", page, "TOPLEFT", 24 + col * 272, y - 16 - row * 56)
+  end
+  return page
 end
 
 function WA.Refresh()
   local api = Api()
   if not api then return end
   WA.updating = true
-  for _, s in ipairs(WA.sliders) do
-    local v = api.Get(s.key)
-    if v then s:SetValue(v) end
-    UpdateSliderText(s)
+  for _, w in ipairs(WA.widgets) do
+    local v = api.Get(w.key)
+    if w.kind == "slider" then
+      if v then w:SetValue(v) end
+      UpdateSliderText(w)
+    else
+      w:SetChecked(v and v ~= 0)
+    end
   end
-  for _, c in ipairs(WA.checks) do
-    local v = api.Get(c.key)
-    c:SetChecked(v and v ~= 0)
-  end
-  local dv = api.Get("debug.view") or 0
-  WA.debugButton:SetText("Debug view: " .. (DEBUG_NAMES[dv] or dv))
   WA.updating = false
+  WA.UpdateDebugLabel()
+end
+
+function WA.UpdateDebugLabel()
+  local api = Api()
+  if api and WA.debugButton then
+    local dv = api.Get("debug.view") or 0
+    WA.debugButton:SetText("Debug view: " .. (DEBUG_NAMES[dv] or dv))
+  end
+end
+
+function WA.ShowPage(i)
+  for j, p in ipairs(WA.pages) do
+    if j == i then p:Show() else p:Hide() end
+    local b = WA.tabs[j]
+    if b then
+      local fs = b:GetFontString()
+      -- pfUI's button highlight leaves "locked" buttons alone, so the
+      -- selected one keeps its gold border while the mouse moves over it
+      local border = b.backdrop or b
+      if j == i then
+        fs:SetTextColor(1, .82, 0)
+        b.locked = true
+        if border.SetBackdropBorderColor then border:SetBackdropBorderColor(1, .82, 0, 1) end
+      else
+        fs:SetTextColor(.8, .8, .8)
+        b.locked = nil
+        if border.SetBackdropBorderColor and pfUI and pfUI.cache and pfUI.cache.er then
+          border:SetBackdropBorderColor(pfUI.cache.er, pfUI.cache.eg, pfUI.cache.eb, pfUI.cache.ea)
+        end
+      end
+    end
+  end
+  WA.current = i
 end
 
 function WA.Build()
+  local skinned = Skin() ~= nil
   local f = CreateFrame("Frame", "WowAtmosFrame", UIParent)
-  f:SetWidth(920)
-  f:SetHeight(820)
+  f:SetWidth(740)
+  f:SetHeight(500)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   f:SetFrameStrata("DIALOG")
-  f:SetBackdrop({
-    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-    tile = true, tileSize = 32, edgeSize = 32,
-    insets = { left = 11, right = 12, top = 12, bottom = 11 },
-  })
+  Backdrop(f)
   f:EnableMouse(true)
   f:SetMovable(true)
   f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", function() this:StartMoving() end)
   f:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
   f:SetScript("OnShow", WA.Refresh)
-  -- the debug view can also change from the Shift+F11 hotkey: keep the button label current
   f:SetScript("OnUpdate", function()
+    -- the debug view can also change from the Shift+F11 hotkey
     this.tick = (this.tick or 0) + arg1
     if this.tick < 0.5 then return end
     this.tick = 0
-    local api = Api()
-    if api and WA.debugButton then
-      local dv = api.Get("debug.view") or 0
-      WA.debugButton:SetText("Debug view: " .. (DEBUG_NAMES[dv] or dv))
-    end
+    WA.UpdateDebugLabel()
   end)
   f:Hide()
   table.insert(UISpecialFrames, "WowAtmosFrame")  -- Escape closes it
 
-  local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", f, "TOP", 0, -18)
-  title:SetText("WowAtmos")
+  local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -10)
+  title:SetText("|cff7fbfffWow|rAtmos")
+  Font(title, 14)
 
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-  close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
-
-  local x0, x1 = 30, 330
-  local y = -50
-  for i, def in ipairs(CHECKS) do
-    MakeCheck(f, def, x0 + (i - 1) * 110, y)
+  close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+  if skinned and pfUI.api.SkinCloseButton then
+    pfUI.api.SkinCloseButton(close, f.backdrop or f, -6, -6)
   end
 
-  WA.debugButton = MakeButton(f, "Debug view", 160, function()
-    local api = Api()
-    if not api then return end
-    local v = math.mod((api.Get("debug.view") or 0) + 1, 6)
-    api.Set("debug.view", v)
-    WA.Refresh()
-  end)
-  WA.debugButton:SetPoint("TOPLEFT", f, "TOPLEFT", 700, y)
+  -- left: one button per feature
+  local nav = CreateFrame("Frame", nil, f)
+  nav:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -34)
+  nav:SetWidth(140)
+  nav:SetHeight(410)
+  if skinned then Backdrop(nav, true) end
 
-  y = -100
-  for i, def in ipairs(SLIDERS_LEFT) do
-    MakeSlider(f, def, x0, y - (i - 1) * 45)
-  end
-  for i, def in ipairs(SLIDERS_RIGHT) do
-    MakeSlider(f, def, x1, y - (i - 1) * 45)
-  end
-  local yNoise = y - (table.getn(SLIDERS_RIGHT)) * 45
-  for i, def in ipairs(SLIDERS_NOISE) do
-    MakeSlider(f, def, x1, yNoise - (i - 1) * 45)
-  end
-  local x2 = 630
-  for i, def in ipairs(SLIDERS_WATER) do
-    MakeSlider(f, def, x2, y - (i - 1) * 45)
-  end
-  local yRays = y - (table.getn(SLIDERS_LEFT)) * 45
-  for i, def in ipairs(SLIDERS_RAYS) do
-    MakeSlider(f, def, x0, yRays - (i - 1) * 45)
+  -- right: the page
+  local content = CreateFrame("Frame", nil, f)
+  content:SetPoint("TOPLEFT", nav, "TOPRIGHT", 10, 0)
+  content:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 46)
+  if skinned then Backdrop(content, true) end
+
+  WA.tabs = {}
+  for i, group in ipairs(GROUPS) do
+    local idx = i
+    local b = MakeButton(nav, group.name, 124, function() WA.ShowPage(idx) end)
+    b:SetHeight(24)
+    b:SetPoint("TOP", nav, "TOP", 0, -8 - (i - 1) * 30)
+    WA.tabs[i] = b
+    WA.pages[i] = BuildPage(content, group)
   end
 
-  local save = MakeButton(f, "Save", 100, function()
+  -- bottom bar
+  local save = MakeButton(f, "Save", 90, function()
     local api = Api()
     if api and api.Save() then Print("saved to wowatmos.ini") else Print("could not save") end
   end)
-  save:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 30, 20)
+  save:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 14)
 
-  local reload = MakeButton(f, "Reload ini", 100, function()
+  local reload = MakeButton(f, "Reload ini", 90, function()
     local api = Api()
     if api then api.Reload() WA.Refresh() Print("reloaded wowatmos.ini") end
   end)
-  reload:SetPoint("LEFT", save, "RIGHT", 10, 0)
+  reload:SetPoint("LEFT", save, "RIGHT", 8, 0)
 
-  local defaults = MakeButton(f, "Defaults", 100, function()
+  local defaults = MakeButton(f, "Defaults", 90, function()
     local api = Api()
     if api then api.Defaults() WA.Refresh() Print("defaults (not saved yet)") end
   end)
-  defaults:SetPoint("LEFT", reload, "RIGHT", 10, 0)
+  defaults:SetPoint("LEFT", reload, "RIGHT", 8, 0)
+
+  WA.debugButton = MakeButton(f, "Debug view", 170, function()
+    local api = Api()
+    if not api then return end
+    api.Set("debug.view", math.mod((api.Get("debug.view") or 0) + 1, 6))
+    WA.UpdateDebugLabel()
+  end)
+  WA.debugButton:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 14)
 
   local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  hint:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -30, 26)
+  hint:SetPoint("RIGHT", WA.debugButton, "LEFT", -12, 0)
   hint:SetText("Changes apply at once; Save writes wowatmos.ini")
+  Font(hint, 10)
 
   WA.frame = f
+  WA.ShowPage(1)
 end
 
 function WA.Toggle()
