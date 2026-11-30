@@ -53,12 +53,12 @@ struct Config {
 
   // [water] sun highlight and screen-space reflection on water surfaces
   bool waterEnabled = true;
-  float waterHighlight = 1.5f;   // strength of the sun / moon highlight
+  float waterHighlight = 0.8f;   // strength of the sun / moon highlight
   float waterShininess = 300.f;  // highlight tightness (higher = smaller, sharper glints)
   float waterReflection = 0.7f;  // 0..1 strength of the screen-space reflection (times Fresnel)
-  float waterRipple = 0.25f;     // ripple strength (tilts the surface normal)
-  float waterRippleSize = 3.f;   // yards
-  float waterRippleSpeed = 0.15f;
+  float waterRipple = 0.35f;     // ripple strength (tilts the surface normal)
+  float waterRippleSize = 1.5f; // yards
+  float waterRippleSpeed = 0.4f;
   float waterSsrDistance = 120.f; // yards a reflected ray travels
 
   // [rays] screen-space god rays from the sun

@@ -57,4 +57,60 @@ std::vector<uint8_t> makeNoise3D(int size, int cells, uint32_t seed) {
   return out;
 }
 
+namespace {
+
+// tileable 2D value noise in float, `cells` lattice points per repeat
+void addOctave2D(std::vector<float>& h, int size, int cells, float amp, uint32_t seed) {
+  std::vector<float> lat(size_t(cells) * cells);
+  for (size_t i = 0; i < lat.size(); ++i) lat[i] = float(hash(uint32_t(i) * 2246822519U ^ seed) & 0xFFFF) / 65535.f;
+  auto at = [&](int x, int y) {
+    x = (x % cells + cells) % cells;
+    y = (y % cells + cells) % cells;
+    return lat[size_t(y) * cells + x];
+  };
+  const float step = float(cells) / float(size);
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x) {
+      float fx = x * step, fy = y * step;
+      int ix = int(std::floor(fx)), iy = int(std::floor(fy));
+      float tx = fade(fx - ix), ty = fade(fy - iy);
+      float a = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
+      float b = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
+      h[size_t(y) * size + x] += (a + (b - a) * ty) * amp;
+    }
+}
+
+}  // namespace
+
+std::vector<uint8_t> makeWaterNormals(int size, uint32_t seed) {
+  std::vector<float> h(size_t(size) * size, 0.f);
+  addOctave2D(h, size, 8, 1.0f, seed);
+  addOctave2D(h, size, 16, 0.5f, seed * 3 + 1);
+  addOctave2D(h, size, 32, 0.25f, seed * 5 + 2);
+  addOctave2D(h, size, 64, 0.125f, seed * 7 + 3);
+  auto H = [&](int x, int y) {
+    x = (x % size + size) % size;
+    y = (y % size + size) % size;
+    return h[size_t(y) * size + x];
+  };
+  std::vector<uint8_t> out(size_t(size) * size * 4);
+  const float k = float(size) / 8.f;  // slope scale: one lattice cell of the first octave = 1 unit
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x) {
+      float dx = (H(x + 1, y) - H(x - 1, y)) * 0.5f * k;
+      float dy = (H(x, y + 1) - H(x, y - 1)) * 0.5f * k;
+      float nx = -dx, ny = -dy, nz = 1.f;
+      float l = std::sqrt(nx * nx + ny * ny + nz * nz);
+      nx /= l;
+      ny /= l;
+      nz /= l;
+      uint8_t* p = &out[(size_t(y) * size + x) * 4];
+      p[0] = uint8_t((nz * 0.5f + 0.5f) * 255.f + 0.5f);  // B
+      p[1] = uint8_t((ny * 0.5f + 0.5f) * 255.f + 0.5f);  // G
+      p[2] = uint8_t((nx * 0.5f + 0.5f) * 255.f + 0.5f);  // R
+      p[3] = 255;
+    }
+  return out;
+}
+
 }  // namespace wa

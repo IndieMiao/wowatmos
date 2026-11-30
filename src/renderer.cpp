@@ -128,6 +128,7 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_sceneTex = nullptr;
     m_sceneSurf = nullptr;
     m_noiseTex = nullptr;
+    m_waterNormals = nullptr;
     m_raysTex = nullptr;
     m_raysSurf = nullptr;
     m_depthTex = nullptr;
@@ -175,6 +176,24 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
       }
     } else {
       WA_LOG("renderer: noise volume texture failed, fog noise off");
+    }
+  }
+
+  // 256^2 tileable water normal map with a full mip chain
+  {
+    const int n = 256;
+    std::vector<uint8_t> data = makeWaterNormals(n, 0x0a7e12u);
+    if (SUCCEEDED(dev->CreateTexture(n, n, 0, D3DUSAGE_AUTOGENMIPMAP, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED,
+                                     &m_waterNormals, nullptr))) {
+      D3DLOCKED_RECT r;
+      if (SUCCEEDED(m_waterNormals->LockRect(0, &r, nullptr, 0))) {
+        for (int y = 0; y < n; ++y)
+          std::memcpy(static_cast<uint8_t*>(r.pBits) + y * r.Pitch, &data[size_t(y) * n * 4], size_t(n) * 4);
+        m_waterNormals->UnlockRect(0);
+        m_waterNormals->GenerateMipSubLevels();
+      }
+    } else {
+      WA_LOG("renderer: water normal map failed");
     }
   }
 
@@ -315,6 +334,7 @@ void Renderer::releaseAll() {
   safeRelease(m_waterPs);
   safeRelease(m_maskPs);
   safeRelease(m_noiseTex);
+  safeRelease(m_waterNormals);
   m_dev = nullptr;
   m_failed = false;
   WA_LOG("renderer: released everything (device destroy)");
@@ -908,19 +928,31 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
 
   // water first (the fog then covers distant reflections), on the mask drawn this frame
-  if (!debug && m_waterPs && m_maskFrame == g_capture.frameId && m_sceneSurf) {
+  if (!debug && m_waterPs && m_waterNormals && m_maskFrame == g_capture.frameId && m_sceneSurf) {
     IDirect3DSurface9* rt = nullptr;
     if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt) {
       dev->StretchRect(rt, nullptr, m_sceneSurf, nullptr, D3DTEXF_NONE);
       rt->Release();
     }
-    const float wc[2][4] = {
+    // two normal map layers scrolling in different directions (texture units, wrapped)
+    double s = m_time * g_cfg.waterRippleSpeed;
+    auto wrap = [](double v) { return float(v - std::floor(v)); };
+    const float wc[3][4] = {
         {g_cfg.waterHighlight * m_outdoor, g_cfg.waterShininess > 1.f ? g_cfg.waterShininess : 1.f,
          clampf(g_cfg.waterReflection, 0.f, 1.f), g_cfg.waterRipple},
-        {1.f / ((g_cfg.waterRippleSize > 0.1f ? g_cfg.waterRippleSize : 0.1f) * 8.f),
-         float(std::fmod(m_time * g_cfg.waterRippleSpeed, 1000.0)), g_cfg.waterSsrDistance, 0.f},
+        {1.f / ((g_cfg.waterRippleSize > 0.1f ? g_cfg.waterRippleSize : 0.1f) * 8.f), 0.f, g_cfg.waterSsrDistance,
+         0.f},
+        {wrap(s * 0.061), wrap(s * 0.033), wrap(-s * 0.047), wrap(s * 0.071)},
     };
-    dev->SetPixelShaderConstantF(24, &wc[0][0], 2);
+    dev->SetPixelShaderConstantF(24, &wc[0][0], 3);
+    dev->SetTexture(5, m_waterNormals);
+    dev->SetSamplerState(5, D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
+    dev->SetSamplerState(5, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+    dev->SetSamplerState(5, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
+    dev->SetSamplerState(5, D3DSAMP_MAXANISOTROPY, 8);
+    dev->SetSamplerState(5, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+    dev->SetSamplerState(5, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+    dev->SetSamplerState(5, D3DSAMP_SRGBTEXTURE, FALSE);
     dev->SetTexture(3, m_sceneTex);
     dev->SetTexture(4, m_maskTex);
     for (DWORD st = 3; st <= 4; ++st) {

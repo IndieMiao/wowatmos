@@ -47,6 +47,7 @@ class Renderer {
   IDirect3DPixelShader9* m_waterPs = nullptr;
   IDirect3DPixelShader9* m_maskPs = nullptr;
   IDirect3DVolumeTexture9* m_noiseTex = nullptr;  // managed pool: survives Reset
+  IDirect3DTexture9* m_waterNormals = nullptr;    // managed, mipmapped
   float m_noiseOffset[3] = {0, 0, 0};             // wind drift, in noise texture units
   bool m_reszSupported = false;
 
