@@ -5,9 +5,6 @@ unit sun shadows and ambient occlusion, drawn between the 3D world and the UI. I
 nampower / UnitXP_SP3 through the VanillaFixes `dlls.txt`, plus a settings addon (`WowAtmos`, `/watmos`).
 The client must run on DXVK (`d3d9.dll`). Personal project for one client; not tested elsewhere.
 
-Current state and hard-won facts about the client: [`docs/HANDOFF.md`](docs/HANDOFF.md).
-Original design: `docs/superpowers/specs/2026-11-29-wowatmos-design.md`.
-
 ## Features
 
 - **Height fog** (after UE5's Exponential Height Fog): two analytic layers (ground fog + distance haze), a
