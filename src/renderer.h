@@ -40,6 +40,8 @@ class Renderer {
   IDirect3DVertexShader9* m_vs = nullptr;
   IDirect3DPixelShader9* m_fogPs = nullptr;
   IDirect3DPixelShader9* m_raysPs = nullptr;
+  IDirect3DVolumeTexture9* m_noiseTex = nullptr;  // managed pool: survives Reset
+  float m_noiseOffset[3] = {0, 0, 0};             // wind drift, in noise texture units
   bool m_reszSupported = false;
 
   // D3DPOOL_DEFAULT: released on Reset

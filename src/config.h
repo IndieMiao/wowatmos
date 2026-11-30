@@ -20,7 +20,14 @@ struct Config {
   float fogFalloff = 0.05f;      // 1/yards: density divides by e every 1/falloff yards up (0.05 = 20 yd)
   float fogHeightOffset = -5.0f; // yards: base height relative to the (smoothed) player feet
   float fogStartDistance = 5.0f; // yards from the camera before fog starts to accumulate
-  float fogBelowBase = 10.0f;    // yards under the base height where the fog stops getting thicker
+  float fogBelowBase = 10.0f;
+  // 3D noise in the ground fog: patches of thicker and thinner fog drifting on the wind
+  float fogNoiseAmount = 0.5f;    // 0 = even fog .. 1 = clear air between the patches
+  float fogNoiseScale = 60.0f;    // yards: size of a patch (the noise frequency)
+  float fogNoiseFlatten = 2.5f;   // patches are this many times wider than tall
+  float fogNoiseDetail = 0.4f;    // 0..1: weight of the smaller second octave
+  float fogNoiseWindDir = 45.0f;  // degrees the wind blows toward: 0 north, 90 east
+  float fogNoiseWindSpeed = 1.5f; // yards per second    // yards under the base height where the fog stops getting thicker
   float fogMaxOpacity = 0.95f;   // 0..1 cap so far terrain never vanishes completely
   float fogMaxDistance = 2000.0f; // yards; beyond this the game's own fog is the far wall
   float fogSkyAmount = 1.0f;     // 0..1: the sky gathers fog over this share of maxDistance. 1 = the

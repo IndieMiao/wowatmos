@@ -4,6 +4,8 @@
 
 #include <cmath>
 #include <utility>
+#include <cstring>
+#include <vector>
 
 #include "config.h"
 #include "device_hooks.h"
@@ -12,6 +14,7 @@
 #include "rays_ps.h"
 #include "game.h"
 #include "log.h"
+#include "noise.h"
 
 namespace wa {
 
@@ -116,6 +119,7 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_vs = nullptr;
     m_fogPs = nullptr;
     m_raysPs = nullptr;
+    m_noiseTex = nullptr;
     m_raysTex = nullptr;
     m_raysSurf = nullptr;
     m_depthTex = nullptr;
@@ -141,6 +145,24 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
 
   hr = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_rays_ps), &m_raysPs);
   if (FAILED(hr)) WA_LOG("renderer: CreatePixelShader(rays) failed %08lX, god rays off", hr);
+
+  // 64^3 tileable value noise for the fog patches (L8, managed: survives Reset)
+  {
+    const int n = 64;
+    std::vector<uint8_t> data = makeNoise3D(n, 8, 0x5eed1234u);
+    if (SUCCEEDED(dev->CreateVolumeTexture(n, n, n, 1, 0, D3DFMT_L8, D3DPOOL_MANAGED, &m_noiseTex, nullptr))) {
+      D3DLOCKED_BOX box;
+      if (SUCCEEDED(m_noiseTex->LockBox(0, &box, nullptr, 0))) {
+        for (int z = 0; z < n; ++z)
+          for (int y = 0; y < n; ++y)
+            std::memcpy(static_cast<uint8_t*>(box.pBits) + z * box.SlicePitch + y * box.RowPitch,
+                        &data[(size_t(z) * n + y) * n], n);
+        m_noiseTex->UnlockBox(0);
+      }
+    } else {
+      WA_LOG("renderer: noise volume texture failed, fog noise off");
+    }
+  }
 
   // Format support, for the log: the resolve is attempted either way.
   IDirect3D9* d3d = nullptr;
@@ -270,6 +292,7 @@ void Renderer::releaseAll() {
   safeRelease(m_vs);
   safeRelease(m_fogPs);
   safeRelease(m_raysPs);
+  safeRelease(m_noiseTex);
   m_dev = nullptr;
   m_failed = false;
   WA_LOG("renderer: released everything (device destroy)");
@@ -405,6 +428,17 @@ void Renderer::updateFrameState(float dt) {
     float k = g_cfg.sunSmooth > 0.f ? 1.f - std::exp(-dt / g_cfg.sunSmooth) : 1.f;
     for (int i = 0; i < 3; ++i) m_sunDir[i] += (target[i] - m_sunDir[i]) * k;
     normalize3(m_sunDir);
+  }
+
+  // --- fog noise drifts with the wind (texture units; the texture repeats every 1.0)
+  {
+    float scale = g_cfg.fogNoiseScale > 1.f ? g_cfg.fogNoiseScale : 1.f;
+    float a = g_cfg.fogNoiseWindDir * 3.14159265f / 180.f;
+    // WoW axes: +x north, +y west
+    float wx = std::cos(a), wy = -std::sin(a);
+    m_noiseOffset[0] -= wx * g_cfg.fogNoiseWindSpeed * dt / scale / 8.f;
+    m_noiseOffset[1] -= wy * g_cfg.fogNoiseWindSpeed * dt / scale / 8.f;
+    for (int i = 0; i < 2; ++i) m_noiseOffset[i] -= std::floor(m_noiseOffset[i]);
   }
 
   // --- indoors: the client draws no sky at all there
@@ -633,7 +667,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   const WorldCapture& c = g_capture;
   const D3DVIEWPORT9& vp = c.viewport;
 
-  float consts[22][4] = {};
+  float consts[24][4] = {};
   // inverse view rotation = transpose of the rotation part
   for (int r = 0; r < 3; ++r)
     for (int k = 0; k < 3; ++k) consts[r][k] = m_viewRot.m[k][r];
@@ -679,6 +713,18 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[21][2] = float(m_depthW) / float(m_depthH);
   consts[21][3] = m_raysValid ? 1.f : 0.f;
 
+  // the noise texture holds 8 lattice cells per repeat: one cell = one patch of noiseScale yards
+  {
+    float scale = g_cfg.fogNoiseScale > 1.f ? g_cfg.fogNoiseScale : 1.f;
+    consts[22][0] = 1.f / (scale * 8.f);
+    consts[22][1] = g_cfg.fogNoiseFlatten > 0.1f ? g_cfg.fogNoiseFlatten : 0.1f;
+    consts[22][2] = m_noiseTex ? clampf(g_cfg.fogNoiseAmount, 0.f, 1.f) : 0.f;
+    consts[22][3] = clampf(g_cfg.fogNoiseDetail, 0.f, 1.f);
+    consts[23][0] = m_noiseOffset[0];
+    consts[23][1] = m_noiseOffset[1];
+    consts[23][2] = float(m_time * 0.01 - std::floor(m_time * 0.01));  // slow churn in z
+  }
+
   consts[18][0] = g_cfg.fog2Density;
   consts[18][1] = g_cfg.fog2Falloff;
   consts[18][2] = m_fogBase + g_cfg.fog2HeightOffset;
@@ -715,7 +761,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetVertexShader(m_vs);
   dev->SetPixelShader(m_fogPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
-  dev->SetPixelShaderConstantF(0, &consts[0][0], 22);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 24);
   dev->SetFVF(D3DFVF_XYZ);
 
   dev->SetTexture(0, m_depthTex);
@@ -725,6 +771,15 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
   dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
   dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+
+  dev->SetTexture(2, m_noiseTex);
+  dev->SetSamplerState(2, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+  dev->SetSamplerState(2, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+  dev->SetSamplerState(2, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  dev->SetSamplerState(2, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+  dev->SetSamplerState(2, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+  dev->SetSamplerState(2, D3DSAMP_ADDRESSW, D3DTADDRESS_WRAP);
+  dev->SetSamplerState(2, D3DSAMP_SRGBTEXTURE, FALSE);
 
   dev->SetTexture(1, m_raysValid ? m_raysTex : nullptr);
   dev->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);

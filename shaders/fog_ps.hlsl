@@ -40,9 +40,43 @@ float layerDepth(float3 p0, float3 dir, float len, float density, float falloff,
   return cap * (tc + expSegment(0.0, dz, len - tc, falloff));                // comes up through it
 }
 
-// Both layers: the ground fog and the distance haze.
-float opticalDepth(float3 p0, float3 dir, float len) {
-  return layerDepth(p0, dir, len, c_fog0.x, c_fog0.y, c_fog0.z, c_misc.z) +
+// Ground fog density shape (without the density constant) at a height.
+float groundShape(float z) {
+  return exp(clamp(-c_fog0.y * max(z - c_fog0.z, -c_misc.z), -80.0, 80.0));
+}
+
+// Fog patches: two octaves of the noise volume, world-anchored, drifting.
+// Returns a density multiplier with mean ~1: 1 - a + 2a * n.
+float noiseAt(float3 p) {
+  float3 q = p * c_noise0.x * float3(1.0, 1.0, c_noise0.y) + c_noise1.xyz;
+  float n = tex3Dlod(s_noise, float4(q, 0)).r;
+  float d = tex3Dlod(s_noise, float4(q * 2.7 + float3(0.37, 0.71, 0.13), 0)).r;
+  n = lerp(n, d, c_noise0.w * 0.5);
+  return 1.0 - c_noise0.z + 2.0 * c_noise0.z * n;
+}
+
+#define NOISE_SAMPLES 6
+
+// The ground layer's optical depth stays analytic; the noise scales it by the
+// density-weighted average of the patches met along the ray. Samples bunch up
+// near the camera, where patches are big on screen.
+float noiseFactor(float3 p0, float3 dir, float len, float jitter) {
+  if (c_noise0.z <= 0.001 || len <= 0.0) return 1.0;
+  float sumW = 1e-6, sumN = 0.0;
+  [unroll] for (int i = 0; i < NOISE_SAMPLES; ++i) {
+    float u = (i + jitter) / NOISE_SAMPLES;
+    float t = u * u * len;
+    float3 p = p0 + dir * t;
+    float w = groundShape(p.z) * (2.0 * u + 0.05);  // density x segment length (dt = 2u du)
+    sumW += w;
+    sumN += w * noiseAt(p);
+  }
+  return sumN / sumW;
+}
+
+// Both layers: the ground fog (with its noise) and the distance haze.
+float opticalDepth(float3 p0, float3 dir, float len, float jitter) {
+  return layerDepth(p0, dir, len, c_fog0.x, c_fog0.y, c_fog0.z, c_misc.z) * noiseFactor(p0, dir, len, jitter) +
          layerDepth(p0, dir, len, c_fog2.x, max(c_fog2.y, 1e-5), c_fog2.z, c_misc.z);
 }
 
@@ -90,7 +124,9 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float len = sky ? skyDistance : min(dist, maxDistance);
   float start = c_fog0.w;
   float rayLen = max(len - start, 0.0);
-  float od = opticalDepth(cam + dir * start, dir, rayLen);
+  // per-pixel sample offset (interleaved gradient noise) against banding
+  float jitter = frac(52.9829189 * frac(dot(vpos, float2(0.06711056, 0.00583715))));
+  float od = opticalDepth(cam + dir * start, dir, rayLen, jitter);
   float opacity = min(1.0 - exp(-od), c_fog1.x);
 
   // inscattered light: the sky's light (the game's fog colour) plus the sun's,

@@ -30,6 +30,9 @@ float4 c_fog2 : register(c18);
 float4 c_rays : register(c20);     // rgb = god ray colour x intensity (0 = none this frame)
 float4 c_sunScreen : register(c21);  // sun position (render target uv), aspect, rays valid
 sampler2D s_rays : register(s1);   // quarter-size god rays
+float4 c_noise0 : register(c22);   // 1/(patch size * 8), flatten, amount, detail weight
+float4 c_noise1 : register(c23);   // wind drift xyz (texture units)
+sampler3D s_noise : register(s2);  // 64^3 tileable value noise, 8 cells per repeat
 
 sampler2D s_depth : register(s0);  // INTZ depth, point sampled
 

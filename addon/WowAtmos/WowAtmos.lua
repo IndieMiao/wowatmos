@@ -30,6 +30,15 @@ local SLIDERS_RIGHT = {
   { "general.indoorAmount", "Effects kept indoors", 0,   1,     0.05 },
 }
 
+local SLIDERS_NOISE = {
+  { "fog.noiseAmount",    "Fog patches amount",     0,     1,     0.05 },
+  { "fog.noiseScale",     "Fog patch size (yards)", 5,     300,   5 },
+  { "fog.noiseFlatten",   "Fog patch flatness",     0.5,   8,     0.25 },
+  { "fog.noiseDetail",    "Fog patch detail",       0,     1,     0.05 },
+  { "fog.noiseWindDir",   "Wind direction",         0,     360,   5 },
+  { "fog.noiseWindSpeed", "Wind speed (yards/s)",   0,     20,    0.5 },
+}
+
 local SLIDERS_RAYS = {
   { "rays.intensity",    "God rays intensity",      0,     2,     0.05 },
   { "rays.length",       "God rays length",         0.1,   1,     0.05 },
@@ -136,7 +145,7 @@ end
 function WA.Build()
   local f = CreateFrame("Frame", "WowAtmosFrame", UIParent)
   f:SetWidth(620)
-  f:SetHeight(700)
+  f:SetHeight(790)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   f:SetFrameStrata("DIALOG")
   f:SetBackdrop({
@@ -193,6 +202,10 @@ function WA.Build()
   end
   for i, def in ipairs(SLIDERS_RIGHT) do
     MakeSlider(f, def, x1, y - (i - 1) * 45)
+  end
+  local yNoise = y - (table.getn(SLIDERS_RIGHT)) * 45
+  for i, def in ipairs(SLIDERS_NOISE) do
+    MakeSlider(f, def, x1, yNoise - (i - 1) * 45)
   end
   local yRays = y - (table.getn(SLIDERS_LEFT)) * 45
   for i, def in ipairs(SLIDERS_RAYS) do

@@ -55,6 +55,7 @@ add_library(wowatmos SHARED
   src/renderer.cpp
   src/vtbl_index.c
   src/lua_api.cpp
+  src/noise.cpp
   ${SHADER_HEADERS})
 
 target_include_directories(wowatmos PRIVATE src ${SHADER_OUT})
