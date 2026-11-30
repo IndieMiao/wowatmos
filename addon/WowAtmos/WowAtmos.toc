@@ -1,7 +1,7 @@
 ## Interface: 11200
 ## Title: WowAtmos
-## Notes: Settings for wowatmos.dll (height fog). /watmos
+## Notes: Settings for wowatmos.dll (fog, atmosphere, water, unit shadows, AO). /watmos
 ## Author: wowatmos
 ## OptionalDeps: pfUI
-## Version: 0.2
+## Version: 0.3.0
 WowAtmos.lua

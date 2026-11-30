@@ -150,7 +150,7 @@ std::string exeDir() {
 bool install() {
   g_dir = exeDir();
   wa::log::open((g_dir + "wowatmos.log").c_str());
-  WA_LOG("wowatmos loaded");
+  WA_LOG("wowatmos %s loaded", WOWATMOS_VERSION);
   wa::loadConfig((g_dir + "wowatmos.ini").c_str());
 
   if (!wa::game::isSupportedClient()) {

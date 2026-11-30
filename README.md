@@ -37,8 +37,14 @@ the log has a `timing:` line with the GPU time split into the end-of-frame passe
 
 Needs Visual Studio 2022 (C++ workload, x86) and the Windows 10 SDK (for `fxc`).
 
-    build.bat            -> build\wowatmos.dll  (HLSL compiled into headers at build time)
-    deploy.bat [gamedir] -> copies the dll and the addon, adds the dll to dlls.txt (default D:\tw\twmoa_1172_new2)
+    build.bat                       -> build\wowatmos.dll (RelWithDebInfo; HLSL compiled into headers at build time)
+    build.bat release               -> build-release\wowatmos.dll (Release)
+    deploy.bat [gamedir] [builddir] -> copies the dll and the addon, adds the dll to dlls.txt
+                                       (defaults D:\tw\twmoa_1172_new2, build)
+    package.ps1                     -> Release build + dist\wowatmos-v<version>.zip (dll, addon, README, INSTALL.txt)
+
+Prebuilt zips are on the GitHub Releases page. The version is set in `CMakeLists.txt` and is the first line of
+`wowatmos.log`.
 
 The DLL can only be replaced while WoW is closed. Addon-only changes can be copied while it runs (`/reload`).
 

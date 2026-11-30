@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(wowatmos C CXX)
+project(wowatmos VERSION 0.3.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR "wowatmos must be built as 32-bit (WoW.exe 1.12.1 is x86). Use the x86 VS developer environment.")
@@ -68,7 +68,8 @@ add_library(wowatmos SHARED
   ${SHADER_HEADERS})
 
 target_include_directories(wowatmos PRIVATE src ${SHADER_OUT})
-target_compile_definitions(wowatmos PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_definitions(wowatmos PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+  WOWATMOS_VERSION="${PROJECT_VERSION}")
 # game code is only patched through MinHook (RenderWorld); everything else goes through the D3D9 device vtable
 target_compile_options(wowatmos PRIVATE /W3 /EHsc /arch:SSE2 /fp:fast /Zi)
 target_link_options(wowatmos PRIVATE /DEBUG /OPT:REF /OPT:ICF /SAFESEH:NO)
