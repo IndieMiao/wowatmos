@@ -52,9 +52,6 @@ class Renderer {
   void drawAo(IDirect3DDevice9* dev);
   bool computeCamera();
   void updateFrameState(float dt);
-  void timingBegin(IDirect3DDevice9* dev);
-  void timingEnd(IDirect3DDevice9* dev);
-  void timingCollect();
 
   IDirect3DDevice9* m_dev = nullptr;
   bool m_failed = false;  // a resource could not be created: stay off until Reset/device change
@@ -124,7 +121,10 @@ class Renderer {
   float m_sunView[3] = {0, 0, 1};          // sun direction in view space this frame
   float m_mainProj[4] = {1, 1, 0, 0};      // main projection _11 _22 _31 _32
 
-  // GPU timing (ring of query sets so we never wait on the GPU)
+  // GPU timing: rings of timestamp query sets, read a few frames later so we
+  // never wait on the GPU. One for the end-of-frame passes, one for the AO pass
+  // that runs mid-frame (when AO falls back to the end of the frame it is
+  // counted in the first).
   static constexpr int kTimingSlots = 4;
   struct TimingSlot {
     IDirect3DQuery9* disjoint = nullptr;
@@ -132,11 +132,21 @@ class Renderer {
     IDirect3DQuery9* begin = nullptr;
     IDirect3DQuery9* end = nullptr;
     bool pending = false;
-  } m_timing[kTimingSlots];
-  int m_timingSlot = 0;
-  int m_activeSlot = -1;
-  double m_gpuMsSum = 0.0, m_cpuMsSum = 0.0;
-  int m_gpuSamples = 0, m_cpuSamples = 0;
+  };
+  struct TimerRing {
+    TimingSlot slot[kTimingSlots];
+    int next = 0;
+    int active = -1;
+    double gpuMsSum = 0.0, cpuMsSum = 0.0;
+    int gpuSamples = 0, cpuSamples = 0;
+  };
+  TimerRing m_timePasses;
+  TimerRing m_timeAo;
+  bool createTimer(IDirect3DDevice9* dev, TimerRing& r);
+  static void releaseTimer(TimerRing& r);
+  static void timerBegin(TimerRing& r);
+  static void timerEnd(TimerRing& r);
+  static void timerCollect(TimerRing& r);
   double m_timingLogAt = 0.0;
 
   // per-frame derived state

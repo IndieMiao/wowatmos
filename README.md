@@ -27,8 +27,8 @@ Original design: `docs/superpowers/specs/2026-11-29-wowatmos-design.md`.
   right after the opaque world so particles, spell effects and water are not darkened.
 - **Indoors**: no sky in the frame means indoors; the effects fade out there.
 
-GPU cost at 3440x1440 on an RTX 4070 Ti: roughly 0.4-0.9 ms for fog, rays, water and shadows; the AO pass
-is not yet included in the timing log.
+GPU cost at 3440x1440 on an RTX 4070 Ti: roughly 0.4-0.9 ms for fog, rays, water and shadows. Every 10 seconds
+the log has a `timing:` line with the GPU time split into the end-of-frame passes and the mid-frame AO pass.
 
 ## Build
 

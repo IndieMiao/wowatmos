@@ -148,7 +148,8 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_raysSurf = nullptr;
     m_depthTex = nullptr;
     m_stateBlock = nullptr;
-    for (auto& t : m_timing) t = TimingSlot{};
+    m_timePasses = TimerRing{};
+    m_timeAo = TimerRing{};
   }
   m_dev = dev;
   m_failed = false;
@@ -298,19 +299,10 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
     }
   }
 
-  for (auto& t : m_timing) {
-    if (t.disjoint) continue;
-    if (FAILED(dev->CreateQuery(D3DQUERYTYPE_TIMESTAMPDISJOINT, &t.disjoint)) ||
-        FAILED(dev->CreateQuery(D3DQUERYTYPE_TIMESTAMPFREQ, &t.freq)) ||
-        FAILED(dev->CreateQuery(D3DQUERYTYPE_TIMESTAMP, &t.begin)) ||
-        FAILED(dev->CreateQuery(D3DQUERYTYPE_TIMESTAMP, &t.end))) {
-      WA_LOG("renderer: timestamp queries unavailable, GPU timing off");
-      safeRelease(t.disjoint);
-      safeRelease(t.freq);
-      safeRelease(t.begin);
-      safeRelease(t.end);
-      break;
-    }
+  if (!createTimer(dev, m_timePasses) || !createTimer(dev, m_timeAo)) {
+    WA_LOG("renderer: timestamp queries unavailable, GPU timing off");
+    releaseTimer(m_timePasses);
+    releaseTimer(m_timeAo);
   }
   return true;
 }
@@ -356,14 +348,8 @@ void Renderer::releaseDefaultPool() {
   safeRelease(m_depthTex);
   m_mode = 0;
   safeRelease(m_stateBlock);
-  for (auto& t : m_timing) {
-    safeRelease(t.disjoint);
-    safeRelease(t.freq);
-    safeRelease(t.begin);
-    safeRelease(t.end);
-    t.pending = false;
-  }
-  m_activeSlot = -1;
+  releaseTimer(m_timePasses);
+  releaseTimer(m_timeAo);
   m_depthW = m_depthH = 0;
 }
 
@@ -396,28 +382,57 @@ void Renderer::onReset(IDirect3DDevice9* dev, bool after, HRESULT hr) {
 }
 
 // ---------------------------------------------------------------- timing
-void Renderer::timingBegin(IDirect3DDevice9* dev) {
-  m_activeSlot = -1;
+bool Renderer::createTimer(IDirect3DDevice9* dev, TimerRing& r) {
+  for (auto& t : r.slot) {
+    if (t.disjoint) continue;
+    if (FAILED(dev->CreateQuery(D3DQUERYTYPE_TIMESTAMPDISJOINT, &t.disjoint)) ||
+        FAILED(dev->CreateQuery(D3DQUERYTYPE_TIMESTAMPFREQ, &t.freq)) ||
+        FAILED(dev->CreateQuery(D3DQUERYTYPE_TIMESTAMP, &t.begin)) ||
+        FAILED(dev->CreateQuery(D3DQUERYTYPE_TIMESTAMP, &t.end))) {
+      safeRelease(t.disjoint);
+      safeRelease(t.freq);
+      safeRelease(t.begin);
+      safeRelease(t.end);
+      return false;
+    }
+  }
+  return true;
+}
+
+void Renderer::releaseTimer(TimerRing& r) {
+  for (auto& t : r.slot) {
+    safeRelease(t.disjoint);
+    safeRelease(t.freq);
+    safeRelease(t.begin);
+    safeRelease(t.end);
+    t.pending = false;
+  }
+  r.active = -1;
+}
+
+void Renderer::timerBegin(TimerRing& r) {
+  r.active = -1;
   if (!g_cfg.timing) return;
-  TimingSlot& t = m_timing[m_timingSlot];
+  TimingSlot& t = r.slot[r.next];
   if (!t.disjoint || t.pending) return;  // still waiting on that slot: skip this frame
   t.disjoint->Issue(D3DISSUE_BEGIN);
   t.begin->Issue(D3DISSUE_END);
-  m_activeSlot = m_timingSlot;
+  r.active = r.next;
 }
 
-void Renderer::timingEnd(IDirect3DDevice9* dev) {
-  if (m_activeSlot < 0) return;
-  TimingSlot& t = m_timing[m_activeSlot];
+void Renderer::timerEnd(TimerRing& r) {
+  if (r.active < 0) return;
+  TimingSlot& t = r.slot[r.active];
   t.end->Issue(D3DISSUE_END);
   t.freq->Issue(D3DISSUE_END);
   t.disjoint->Issue(D3DISSUE_END);
   t.pending = true;
-  m_timingSlot = (m_timingSlot + 1) % kTimingSlots;
+  r.active = -1;
+  r.next = (r.next + 1) % kTimingSlots;
 }
 
-void Renderer::timingCollect() {
-  for (auto& t : m_timing) {
+void Renderer::timerCollect(TimerRing& r) {
+  for (auto& t : r.slot) {
     if (!t.pending) continue;
     BOOL disjoint = TRUE;
     UINT64 freq = 0, b = 0, e = 0;
@@ -427,8 +442,8 @@ void Renderer::timingCollect() {
     if (t.end->GetData(&e, sizeof e, 0) != S_OK) continue;
     t.pending = false;
     if (!disjoint && freq && e >= b) {
-      m_gpuMsSum += double(e - b) * 1000.0 / double(freq);
-      ++m_gpuSamples;
+      r.gpuMsSum += double(e - b) * 1000.0 / double(freq);
+      ++r.gpuSamples;
     }
   }
 }
@@ -1034,14 +1049,19 @@ void Renderer::onOpaqueDone(IDirect3DDevice9* dev) {
   if (!g_cfg.enabled || !g_cfg.aoEnabled || !m_aoPs || m_mode != 2 || !m_depthTex || !m_stateBlock || dev != m_dev ||
       m_failed || m_aoFrame == g_capture.frameId)
     return;
+  const double t0 = nowSeconds();
   IDirect3DSurface9* ds = nullptr;
   dev->GetDepthStencilSurface(&ds);
   m_stateBlock->Capture();
   setDepthStencilRaw(dev, nullptr);  // we sample it
+  timerBegin(m_timeAo);
   drawAo(dev);
+  timerEnd(m_timeAo);
   setDepthStencilRaw(dev, ds);
   m_stateBlock->Apply();
   if (ds) ds->Release();
+  m_timeAo.cpuMsSum += (nowSeconds() - t0) * 1000.0;
+  ++m_timeAo.cpuSamples;
 }
 
 // GTAO at half size -> depth-aware blur x, y -> depth-aware upsample multiplied
@@ -1597,14 +1617,22 @@ void Renderer::render(IDirect3DDevice9* dev) {
   m_lastTime = t;
   m_time = t;
 
-  timingCollect();
+  timerCollect(m_timePasses);
+  timerCollect(m_timeAo);
   if (g_cfg.timing && t >= m_timingLogAt) {
-    if (m_gpuSamples || m_cpuSamples) {
-      WA_LOG("timing: gpu %.3f ms/frame (%d samples), cpu %.3f ms/frame", m_gpuSamples ? m_gpuMsSum / m_gpuSamples : -1.0,
-             m_gpuSamples, m_cpuSamples ? m_cpuMsSum / m_cpuSamples : -1.0);
+    TimerRing& p = m_timePasses;
+    TimerRing& a = m_timeAo;
+    if (p.gpuSamples || p.cpuSamples || a.gpuSamples) {
+      const double pg = p.gpuSamples ? p.gpuMsSum / p.gpuSamples : 0.0;
+      const double ag = a.gpuSamples ? a.gpuMsSum / a.gpuSamples : 0.0;
+      WA_LOG("timing: gpu %.3f ms/frame = passes %.3f (%d samples) + ao %.3f (%d samples); cpu passes %.3f, ao %.3f ms/frame",
+             pg + ag, pg, p.gpuSamples, ag, a.gpuSamples, p.cpuSamples ? p.cpuMsSum / p.cpuSamples : 0.0,
+             a.cpuSamples ? a.cpuMsSum / a.cpuSamples : 0.0);
     }
-    m_gpuMsSum = m_cpuMsSum = 0.0;
-    m_gpuSamples = m_cpuSamples = 0;
+    for (TimerRing* r : {&p, &a}) {
+      r->gpuMsSum = r->cpuMsSum = 0.0;
+      r->gpuSamples = r->cpuSamples = 0;
+    }
     m_timingLogAt = t + 10.0;
   }
 
@@ -1637,7 +1665,7 @@ void Renderer::render(IDirect3DDevice9* dev) {
 
   g_internal = true;
   m_stateBlock->Capture();
-  timingBegin(dev);
+  timerBegin(m_timePasses);
   if (m_mode == 1) resolveDepth(dev);
   {
     // Our passes sample the depth (in swap mode it is the bound depth buffer)
@@ -1657,12 +1685,12 @@ void Renderer::render(IDirect3DDevice9* dev) {
     setDepthStencilRaw(dev, ds);
     if (ds) ds->Release();
   }
-  timingEnd(dev);
+  timerEnd(m_timePasses);
   m_stateBlock->Apply();
   g_internal = false;
 
-  m_cpuMsSum += (nowSeconds() - t) * 1000.0;
-  ++m_cpuSamples;
+  m_timePasses.cpuMsSum += (nowSeconds() - t) * 1000.0;
+  ++m_timePasses.cpuSamples;
 }
 
 }  // namespace wa
