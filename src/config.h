@@ -14,6 +14,8 @@ struct Config {
   // [depth]
   int depthMode = 0;  // 0 auto (MSAA: resolve, else swap), 1 resolve (RESZ), 2 swap the game's depth buffer for INTZ
 
+  bool waterDepth = true;  // water surfaces write depth (fog measures to the surface, not the river bed)
+
   // [fog]  exponential height fog (UE5 style, analytic integral)
   bool fogEnabled = true;
   float fogDensity = 0.004f;     // extinction per yard at the base height (0.004: 200 yd lets 45% through)

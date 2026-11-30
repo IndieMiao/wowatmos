@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "config.h"
 #include "log.h"
 #include "vtbl_index.h"
 
@@ -59,6 +60,9 @@ bool g_curProjPersp = false;
 D3DVIEWPORT9 g_curViewport{};
 bool g_bandDirty = true;
 bool g_fogEnable = false;
+bool g_zWrite = true;
+bool g_alphaBlend = false;
+int g_waterDraws = 0;  // this frame, for the frame log
 D3DCOLOR g_curFogColor = 0;
 
 // fog colour tally for this frame: the colour most fogged draws use wins
@@ -276,6 +280,8 @@ HRESULT STDMETHODCALLTYPE hkSetRenderState(IDirect3DDevice9* self, D3DRENDERSTAT
     switch (s) {
       case D3DRS_FOGCOLOR: g_curFogColor = v; break;
       case D3DRS_FOGENABLE: g_fogEnable = v != 0; break;
+      case D3DRS_ZWRITEENABLE: g_zWrite = v != 0; break;
+      case D3DRS_ALPHABLENDENABLE: g_alphaBlend = v != 0; break;
       case D3DRS_FOGSTART:
         if (g_inWorld) g_capture.fogStart = dwordToFloat(v);
         break;
@@ -296,7 +302,20 @@ HRESULT STDMETHODCALLTYPE hkDrawPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETY
 
 HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, INT base, UINT minIdx,
                                                  UINT nv, UINT start, UINT prims) {
-  if (g_inWorld && !g_internal) noteWorldDraw();
+  if (g_inWorld && !g_internal) {
+    noteWorldDraw();
+    // Water surfaces (one 9x9 = 81-vertex grid per map chunk, alpha blended,
+    // no depth write) leave the river bed in the depth buffer, so the fog
+    // would measure to the bottom. Let them write depth.
+    if (nv == 81 && !g_zWrite && g_alphaBlend && g_cfg.waterDepth && g_curViewport.MaxZ < 0.97f) {
+      ++g_waterDraws;
+      if (g_logActive) logDraw(self, "WATER", t, prims, nv);
+      oSetRenderState(self, D3DRS_ZWRITEENABLE, TRUE);
+      HRESULT hr = oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
+      oSetRenderState(self, D3DRS_ZWRITEENABLE, FALSE);
+      return hr;
+    }
+  }
   if (g_logActive && !g_internal) logDraw(self, "DIP", t, prims, nv);
   return oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
 }
@@ -378,6 +397,7 @@ void armFrameLog() { g_logArmed = true; }
 void worldBegin() {
   g_capture.beginFrame();
   g_fogTallyN = 0;
+  g_waterDraws = 0;
   g_bandDirty = true;  // the first draw re-registers the current band
   if (g_logArmed) {
     g_logArmed = false;
@@ -399,7 +419,8 @@ void worldEnd() {
 
   if (!g_logActive) return;
   g_logActive = false;
-  WA_LOG("==== frame log end: %d draws inside RenderWorld ====", g_logDraws);
+  WA_LOG("==== frame log end: %d draws inside RenderWorld, %d water surfaces given depth ====", g_logDraws,
+         g_waterDraws);
   WA_LOG("capture: rotation=%d fullView=%d viewport=%d sun=%d fog=%d bands=%d", c.haveRotation, c.haveFullView,
          c.haveViewport, c.haveSun, c.haveFog, c.bandCount);
   logMatrix("view rotation", c.viewRotation);

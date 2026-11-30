@@ -33,6 +33,8 @@ static const Entry kEntries[] = {
 
   E("depth", "mode", Int, depthMode, "0 auto, 1 = resolve the MSAA depth with RESZ (needs driver support), 2 = swap the depth buffer for a readable INTZ one (needs gxMultisample 1)"),
 
+  E("depth", "water", Bool, waterDepth, "1 = water surfaces write depth, so the fog stops at the surface instead of the river bed"),
+
   E("fog", "enabled", Bool, fogEnabled, "exponential height fog"),
   E("fog", "density", Float, fogDensity, "extinction per yard at the base height. 0.004 lets 45% through over 200 yards"),
   E("fog", "falloff", Float, fogFalloff, "1/yards: thins by e every 1/falloff yards up (0.05 = every 20 yards)"),
