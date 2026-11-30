@@ -117,7 +117,7 @@ bool writeFile(const char* path) {
   FILE* f = std::fopen(path, "w");
   if (!f) return false;
   std::fprintf(f, "; wowatmos: height fog, volumetric fog and sun shadows for the 1.12.1 client.\n");
-  std::fprintf(f, "; Lives next to WoW.exe. F11 reloads this file in game (with hotkeys = 1).\n");
+  std::fprintf(f, "; Lives next to WoW.exe. F11 reloads this file in game (with hotkeys = 1); /watmos opens the settings window.\n");
   const char* section = "";
   for (const Entry& e : kEntries) {
     if (std::strcmp(section, e.section) != 0) {
