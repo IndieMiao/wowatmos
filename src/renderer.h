@@ -81,6 +81,9 @@ class Renderer {
   float m_groundZ = 0.0f;       // last ground height found under the player
   bool m_haveGround = false;
   double m_groundAt = 0.0;      // next ground probe time
+  float m_groundXY[2] = {0, 0}; // where that ground was found
+  float m_lastPlayer[2] = {0, 0};
+  bool m_havePlayer = false;
   bool m_fogBaseInit = false;
   double m_lastTime = 0.0;
   double m_time = 0.0;

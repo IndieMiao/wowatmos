@@ -411,26 +411,52 @@ void Renderer::updateFrameState(float dt) {
   // flying high would lift the fog base into the air and drown the land below)
   game::Vec3 pos;
   float targetBase;
+  bool snap = !m_fogBaseInit;
   if (game::playerPosition(pos)) {
+    // teleport / loading screen / zone change: the player moved far in one
+    // frame. Forget the old ground and jump to the new height at once.
+    float jx = pos.x - m_lastPlayer[0], jy = pos.y - m_lastPlayer[1];
+    if (!m_havePlayer || jx * jx + jy * jy > 50.f * 50.f) {
+      m_haveGround = false;
+      m_groundAt = 0.0;
+      snap = true;
+    }
+    m_lastPlayer[0] = pos.x;
+    m_lastPlayer[1] = pos.y;
+    m_havePlayer = true;
+
     if (m_time >= m_groundAt) {
       m_groundAt = m_time + 0.1;
       float gz;
       if (game::groundBelow(pos, gz)) {
+        bool first = !m_haveGround;
         m_groundZ = gz;
+        m_groundXY[0] = pos.x;
+        m_groundXY[1] = pos.y;
         m_haveGround = true;
+        if (first) snap = true;  // first real ground after a teleport: no slow glide from a guess
       }
     }
-    // higher than the probe reaches: keep the last ground seen
-    targetBase = m_haveGround ? (m_groundZ < pos.z ? m_groundZ : pos.z) : pos.z;
+    // The last ground found counts only near where it was found (flying higher
+    // than the probe reaches); elsewhere, or before the terrain has loaded, the
+    // player's own height stands in.
+    float gx = pos.x - m_groundXY[0], gy = pos.y - m_groundXY[1];
+    bool groundValid = m_haveGround && gx * gx + gy * gy < 100.f * 100.f;
+    targetBase = groundValid ? (m_groundZ < pos.z ? m_groundZ : pos.z) : pos.z;
   } else {
+    m_havePlayer = false;
     targetBase = m_camPos[2] - 5.f;  // no player: 5 yards under the camera
   }
-  if (!m_fogBaseInit || std::fabs(targetBase - m_fogBase) > 200.f) {
-    m_fogBase = targetBase;  // first frame or teleport: jump
+
+  float diff = targetBase - m_fogBase;
+  if (snap || std::fabs(diff) > 200.f) {
+    m_fogBase = targetBase;
     m_fogBaseInit = true;
   } else {
-    float k = g_cfg.fogHeightSmooth > 0.f ? 1.f - std::exp(-dt / g_cfg.fogHeightSmooth) : 1.f;
-    m_fogBase += (targetBase - m_fogBase) * k;
+    // small steps (stairs, jumps) glide slowly; big ones (a cliff edge) quickly
+    float t = std::fabs(diff) > 30.f ? 0.3f : g_cfg.fogHeightSmooth;
+    float k = t > 0.f ? 1.f - std::exp(-dt / t) : 1.f;
+    m_fogBase += diff * k;
   }
 }
 
