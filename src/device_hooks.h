@@ -102,9 +102,9 @@ void setBeforeWaterCallback(BeforeWaterCallback cb);
 // shaders: bones at c31 + 3*i, projection in c2..c5, output in view space),
 // with that draw's arguments, the root bone's view-space position, the camera
 // VIEW rotation in use and the game's c2..c5 (to restore after a replay).
-// rootState: 1 = the root bone (c31..c33) was uploaded for this draw, 0 = no
-// constants changed since the last model draw (same model, next part),
-// 2 = other per-object constants changed but not the root: a new object whose
+// rootState: 1 = the root bone (c31..c33) was uploaded for this draw, 0 = same
+// model, next part (nothing, or only the batch constants c17..c30, changed),
+// 2 = per-object constants c6..c16 changed but not the root: a new object whose
 // root bone we can't see (the mirror holds the previous model's).
 using CasterCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
                                 UINT start, UINT prims, const float rootBone[3], int rootState,

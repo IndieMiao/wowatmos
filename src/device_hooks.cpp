@@ -405,8 +405,14 @@ HRESULT STDMETHODCALLTYPE hkSetRenderState(IDirect3DDevice9* self, D3DRENDERSTAT
 
 HRESULT STDMETHODCALLTYPE hkSetVSConstF(IDirect3DDevice9* self, UINT start, const float* data, UINT count) {
   if (!g_internal && data) {
+    // Frame logs show three kinds of upload before an M2 draw:
+    //   c6.. / c2.. up to c33+ : a new model with its bones (root fresh)
+    //   c10..c30               : a new object whose bones we never see (doodads)
+    //   c17..c30 / c17..c39+   : the next batch (material) of the same model;
+    //                            the bones in c31+ stay valid
+    // so only uploads touching c6..c16 without the root mean "new object".
     if (start <= 31 && start + count > 31) g_rootWritten = true;
-    else if (start < 31 && start >= 6) g_objectWritten = true;
+    else if (start < 17 && start + count > 6) g_objectWritten = true;
     for (UINT r = 0; r < count && start + r < UINT(kVsMirror); ++r)
       for (int k = 0; k < 4; ++k) g_vsConst[start + r][k] = data[r * 4 + k];
     if (g_logActive) WA_LOG("SetVertexShaderConstantF c%u..c%u (%u regs)", start, start + count - 1, count);
