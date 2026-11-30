@@ -12,6 +12,10 @@ class Renderer {
   // Called once per frame right after RenderWorld returned.
   void render(IDirect3DDevice9* dev);
 
+  // A water surface was just drawn: draw it again into the water mask.
+  void drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                     UINT prims);
+
   // IDirect3DDevice9::Reset: drop D3DPOOL_DEFAULT resources before, recreate lazily after.
   void onReset(IDirect3DDevice9* dev, bool after, HRESULT hr);
 
@@ -40,6 +44,8 @@ class Renderer {
   IDirect3DVertexShader9* m_vs = nullptr;
   IDirect3DPixelShader9* m_fogPs = nullptr;
   IDirect3DPixelShader9* m_raysPs = nullptr;
+  IDirect3DPixelShader9* m_waterPs = nullptr;
+  IDirect3DPixelShader9* m_maskPs = nullptr;
   IDirect3DVolumeTexture9* m_noiseTex = nullptr;  // managed pool: survives Reset
   float m_noiseOffset[3] = {0, 0, 0};             // wind drift, in noise texture units
   bool m_reszSupported = false;
@@ -51,6 +57,12 @@ class Renderer {
   UINT m_depthW = 0, m_depthH = 0;
   int m_mode = 0;  // 1 resolve (RESZ), 2 swap
   IDirect3DStateBlock9* m_stateBlock = nullptr;
+  IDirect3DTexture9* m_maskTex = nullptr;   // water mask, full size
+  IDirect3DSurface9* m_maskSurf = nullptr;
+  IDirect3DTexture9* m_sceneTex = nullptr;  // frame copy for the reflections
+  IDirect3DSurface9* m_sceneSurf = nullptr;
+  UINT m_maskW = 0, m_maskH = 0;
+  unsigned m_maskFrame = ~0u;               // frame the mask was cleared / drawn in
   IDirect3DTexture9* m_raysTex = nullptr;  // quarter-size god rays
   IDirect3DSurface9* m_raysSurf = nullptr;
   UINT m_raysW = 0, m_raysH = 0;

@@ -12,6 +12,8 @@
 #include "fog_ps.h"
 #include "fullscreen_vs.h"
 #include "rays_ps.h"
+#include "water_ps.h"
+#include "mask_ps.h"
 #include "game.h"
 #include "log.h"
 #include "noise.h"
@@ -119,6 +121,12 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_vs = nullptr;
     m_fogPs = nullptr;
     m_raysPs = nullptr;
+    m_waterPs = nullptr;
+    m_maskPs = nullptr;
+    m_maskTex = nullptr;
+    m_maskSurf = nullptr;
+    m_sceneTex = nullptr;
+    m_sceneSurf = nullptr;
     m_noiseTex = nullptr;
     m_raysTex = nullptr;
     m_raysSurf = nullptr;
@@ -145,6 +153,12 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
 
   hr = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_rays_ps), &m_raysPs);
   if (FAILED(hr)) WA_LOG("renderer: CreatePixelShader(rays) failed %08lX, god rays off", hr);
+  if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_water_ps), &m_waterPs)) ||
+      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_mask_ps), &m_maskPs))) {
+    WA_LOG("renderer: water shaders failed, water effects off");
+    safeRelease(m_waterPs);
+    safeRelease(m_maskPs);
+  }
 
   // 64^3 tileable value noise for the fog patches (L8, managed: survives Reset)
   {
@@ -256,6 +270,12 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
 }
 
 void Renderer::releaseDefaultPool() {
+  safeRelease(m_maskSurf);
+  safeRelease(m_maskTex);
+  safeRelease(m_sceneSurf);
+  safeRelease(m_sceneTex);
+  m_maskW = m_maskH = 0;
+  m_maskFrame = ~0u;
   safeRelease(m_raysSurf);
   safeRelease(m_raysTex);
   m_raysW = m_raysH = 0;
@@ -292,6 +312,8 @@ void Renderer::releaseAll() {
   safeRelease(m_vs);
   safeRelease(m_fogPs);
   safeRelease(m_raysPs);
+  safeRelease(m_waterPs);
+  safeRelease(m_maskPs);
   safeRelease(m_noiseTex);
   m_dev = nullptr;
   m_failed = false;
@@ -591,6 +613,81 @@ bool Renderer::sunOnScreen(float uv[2], float& fade) const {
   return fade > 0.f;
 }
 
+void Renderer::drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
+                             UINT start, UINT prims) {
+  if (!g_cfg.enabled || !g_cfg.waterEnabled || !m_maskPs || m_failed || dev != m_dev) return;
+
+  IDirect3DSurface9* rt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+  D3DSURFACE_DESC desc{};
+  rt->GetDesc(&desc);
+  if (!m_maskTex || desc.Width != m_maskW || desc.Height != m_maskH) {
+    safeRelease(m_maskSurf);
+    safeRelease(m_maskTex);
+    safeRelease(m_sceneSurf);
+    safeRelease(m_sceneTex);
+    if (FAILED(dev->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
+                                  D3DPOOL_DEFAULT, &m_maskTex, nullptr)) ||
+        FAILED(m_maskTex->GetSurfaceLevel(0, &m_maskSurf)) ||
+        FAILED(dev->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, desc.Format, D3DPOOL_DEFAULT,
+                                  &m_sceneTex, nullptr)) ||
+        FAILED(m_sceneTex->GetSurfaceLevel(0, &m_sceneSurf))) {
+      WA_LOG("renderer: water targets %ux%u failed", desc.Width, desc.Height);
+      safeRelease(m_maskSurf);
+      safeRelease(m_maskTex);
+      safeRelease(m_sceneSurf);
+      safeRelease(m_sceneTex);
+      rt->Release();
+      return;
+    }
+    m_maskW = desc.Width;
+    m_maskH = desc.Height;
+    WA_LOG("renderer: water mask %ux%u", desc.Width, desc.Height);
+  }
+
+  // save what we touch
+  D3DVIEWPORT9 vp;
+  dev->GetViewport(&vp);
+  IDirect3DPixelShader9* ps = nullptr;
+  dev->GetPixelShader(&ps);
+  DWORD blend, zwrite, atest, fog, cwrite, srgb;
+  dev->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
+  dev->GetRenderState(D3DRS_ZWRITEENABLE, &zwrite);
+  dev->GetRenderState(D3DRS_ALPHATESTENABLE, &atest);
+  dev->GetRenderState(D3DRS_FOGENABLE, &fog);
+  dev->GetRenderState(D3DRS_COLORWRITEENABLE, &cwrite);
+  dev->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgb);
+
+  dev->SetRenderTarget(0, m_maskSurf);  // resets the viewport
+  if (m_maskFrame != g_capture.frameId) {
+    m_maskFrame = g_capture.frameId;
+    D3DVIEWPORT9 full = {0, 0, m_maskW, m_maskH, 0.f, 1.f};
+    dev->SetViewport(&full);
+    dev->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1.f, 0);
+  }
+  dev->SetViewport(&vp);
+  dev->SetPixelShader(m_maskPs);
+  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);  // depth test against the surface just written
+  dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+  dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+  dev->DrawIndexedPrimitive(t, base, minIdx, nv, start, prims);
+
+  dev->SetRenderTarget(0, rt);
+  dev->SetViewport(&vp);
+  dev->SetPixelShader(ps);
+  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, blend);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, zwrite);
+  dev->SetRenderState(D3DRS_ALPHATESTENABLE, atest);
+  dev->SetRenderState(D3DRS_FOGENABLE, fog);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, cwrite);
+  dev->SetRenderState(D3DRS_SRGBWRITEENABLE, srgb);
+  if (ps) ps->Release();
+  rt->Release();
+}
+
 void Renderer::drawRays(IDirect3DDevice9* dev) {
   m_raysValid = false;
   if (!g_cfg.raysEnabled || g_cfg.raysIntensity <= 0.f || !m_raysPs) return;
@@ -809,6 +906,36 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
 
   const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
+
+  // water first (the fog then covers distant reflections), on the mask drawn this frame
+  if (!debug && m_waterPs && m_maskFrame == g_capture.frameId && m_sceneSurf) {
+    IDirect3DSurface9* rt = nullptr;
+    if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt) {
+      dev->StretchRect(rt, nullptr, m_sceneSurf, nullptr, D3DTEXF_NONE);
+      rt->Release();
+    }
+    const float wc[2][4] = {
+        {g_cfg.waterHighlight * m_outdoor, g_cfg.waterShininess > 1.f ? g_cfg.waterShininess : 1.f,
+         clampf(g_cfg.waterReflection, 0.f, 1.f), g_cfg.waterRipple},
+        {1.f / ((g_cfg.waterRippleSize > 0.1f ? g_cfg.waterRippleSize : 0.1f) * 8.f),
+         float(std::fmod(m_time * g_cfg.waterRippleSpeed, 1000.0)), g_cfg.waterSsrDistance, 0.f},
+    };
+    dev->SetPixelShaderConstantF(24, &wc[0][0], 2);
+    dev->SetTexture(3, m_sceneTex);
+    dev->SetTexture(4, m_maskTex);
+    for (DWORD st = 3; st <= 4; ++st) {
+      dev->SetSamplerState(st, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+      dev->SetSamplerState(st, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+      dev->SetSamplerState(st, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+      dev->SetSamplerState(st, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+      dev->SetSamplerState(st, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+      dev->SetSamplerState(st, D3DSAMP_SRGBTEXTURE, FALSE);
+    }
+    dev->SetPixelShader(m_waterPs);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+    dev->SetPixelShader(m_fogPs);
+  }
+
   dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
 }
 

@@ -51,6 +51,16 @@ struct Config {
   float indoorAmount = 0.0f;   // 0..1: share of the effects kept indoors (where the client draws no sky)
   float indoorFade = 1.0f;     // seconds to fade between outdoors and indoors
 
+  // [water] sun highlight and screen-space reflection on water surfaces
+  bool waterEnabled = true;
+  float waterHighlight = 1.5f;   // strength of the sun / moon highlight
+  float waterShininess = 300.f;  // highlight tightness (higher = smaller, sharper glints)
+  float waterReflection = 0.7f;  // 0..1 strength of the screen-space reflection (times Fresnel)
+  float waterRipple = 0.25f;     // ripple strength (tilts the surface normal)
+  float waterRippleSize = 3.f;   // yards
+  float waterRippleSpeed = 0.15f;
+  float waterSsrDistance = 120.f; // yards a reflected ray travels
+
   // [rays] screen-space god rays from the sun
   bool raysEnabled = true;
   float raysIntensity = 0.6f;  // brightness of the shafts

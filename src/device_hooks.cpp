@@ -63,6 +63,7 @@ bool g_fogEnable = false;
 bool g_zWrite = true;
 bool g_alphaBlend = false;
 int g_waterDraws = 0;  // this frame, for the frame log
+WaterCallback g_waterCb = nullptr;
 D3DCOLOR g_curFogColor = 0;
 
 // fog colour tally for this frame: the colour most fogged draws use wins
@@ -315,6 +316,11 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
       oSetRenderState(self, D3DRS_ZWRITEENABLE, TRUE);
       HRESULT hr = oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
       oSetRenderState(self, D3DRS_ZWRITEENABLE, FALSE);
+      if (g_waterCb) {
+        g_internal = true;
+        g_waterCb(self, t, base, minIdx, nv, start, prims);
+        g_internal = false;
+      }
       return hr;
     }
   }
@@ -396,8 +402,11 @@ HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s) {
 
 void armFrameLog() { g_logArmed = true; }
 
+void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
+
 void worldBegin() {
   g_capture.beginFrame();
+  ++g_capture.frameId;
   g_fogTallyN = 0;
   g_waterDraws = 0;
   g_bandDirty = true;  // the first draw re-registers the current band

@@ -46,10 +46,20 @@ local SLIDERS_RAYS = {
   { "rays.radius",       "God rays source radius",  0.05,  1.5,   0.05 },
 }
 
+local SLIDERS_WATER = {
+  { "water.highlight",   "Water sun highlight",     0,     5,     0.1 },
+  { "water.shininess",   "Water highlight sharpness", 20,  2000,  20 },
+  { "water.reflection",  "Water reflection",        0,     1,     0.05 },
+  { "water.ripple",      "Water ripples",           0,     1,     0.05 },
+  { "water.rippleSize",  "Ripple size (yards)",     0.5,   20,    0.5 },
+  { "water.rippleSpeed", "Ripple speed",            0,     1,     0.01 },
+}
+
 local CHECKS = {
   { "general.enabled", "All effects" },
   { "fog.enabled",     "Height fog" },
   { "rays.enabled",    "God rays" },
+  { "water.enabled",   "Water" },
 }
 
 local DEBUG_NAMES = { [0] = "off", "depth", "world grid", "fog opacity", "sun glow", "god rays" }
@@ -144,7 +154,7 @@ end
 
 function WA.Build()
   local f = CreateFrame("Frame", "WowAtmosFrame", UIParent)
-  f:SetWidth(620)
+  f:SetWidth(920)
   f:SetHeight(790)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   f:SetFrameStrata("DIALOG")
@@ -184,7 +194,7 @@ function WA.Build()
   local x0, x1 = 30, 330
   local y = -50
   for i, def in ipairs(CHECKS) do
-    MakeCheck(f, def, x0 + (i - 1) * 120, y)
+    MakeCheck(f, def, x0 + (i - 1) * 110, y)
   end
 
   WA.debugButton = MakeButton(f, "Debug view", 160, function()
@@ -194,7 +204,7 @@ function WA.Build()
     api.Set("debug.view", v)
     WA.Refresh()
   end)
-  WA.debugButton:SetPoint("TOPLEFT", f, "TOPLEFT", x1 + 110, y)
+  WA.debugButton:SetPoint("TOPLEFT", f, "TOPLEFT", 700, y)
 
   y = -100
   for i, def in ipairs(SLIDERS_LEFT) do
@@ -206,6 +216,10 @@ function WA.Build()
   local yNoise = y - (table.getn(SLIDERS_RIGHT)) * 45
   for i, def in ipairs(SLIDERS_NOISE) do
     MakeSlider(f, def, x1, yNoise - (i - 1) * 45)
+  end
+  local x2 = 630
+  for i, def in ipairs(SLIDERS_WATER) do
+    MakeSlider(f, def, x2, y - (i - 1) * 45)
   end
   local yRays = y - (table.getn(SLIDERS_LEFT)) * 45
   for i, def in ipairs(SLIDERS_RAYS) do

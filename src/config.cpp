@@ -63,6 +63,15 @@ static const Entry kEntries[] = {
   E("general", "indoorAmount", Float, indoorAmount, "0..1: how much of the effects stays indoors (caves, buildings: the client draws no sky there)"),
   E("general", "indoorFade", Float, indoorFade, "seconds to fade between outdoors and indoors"),
 
+  E("water", "enabled", Bool, waterEnabled, "sun highlight and screen-space reflections on water (needs [depth] water = 1)"),
+  E("water", "highlight", Float, waterHighlight, "strength of the sun / moon highlight"),
+  E("water", "shininess", Float, waterShininess, "highlight tightness: higher = smaller, sharper glints"),
+  E("water", "reflection", Float, waterReflection, "0..1: strength of the reflections (times the Fresnel term)"),
+  E("water", "ripple", Float, waterRipple, "ripple strength (breaks up the highlight and reflections)"),
+  E("water", "rippleSize", Float, waterRippleSize, "yards"),
+  E("water", "rippleSpeed", Float, waterRippleSpeed, "how fast the ripples change"),
+  E("water", "ssrDistance", Float, waterSsrDistance, "yards a reflected ray travels"),
+
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
   E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),

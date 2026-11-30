@@ -37,6 +37,7 @@ struct WorldCapture {
   // Sun and moon sprites of the sky: each is drawn with its own VIEW matrix whose
   // rotation is a fixed axis swap and whose translation is the body's position
   // in camera space (frame log, 1.12.1).
+  unsigned frameId = 0;  // increments every world frame (not reset by beginFrame)
   int skyDraws = 0;  // draws in the sky dome's depth range: none = indoors (the client skips the sky)
   static constexpr int kMaxBodies = 4;
   int bodyCount = 0;
@@ -83,6 +84,12 @@ void worldEnd();
 void armFrameLog();
 
 // Renderer callbacks around IDirect3DDevice9::Reset.
+// Called right after each water surface draw, with that draw's arguments, so the
+// renderer can draw it again into its water mask.
+using WaterCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
+                               UINT start, UINT prims);
+void setWaterCallback(WaterCallback cb);
+
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);
 void setResetCallback(ResetCallback cb);
 

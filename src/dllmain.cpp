@@ -123,6 +123,9 @@ void __fastcall hkReleaseD3dResources(void* self, void* /*edx*/, int flag) {
 }
 
 void onReset(IDirect3DDevice9* dev, bool after, HRESULT hr) { wa::g_renderer.onReset(dev, after, hr); }
+void onWater(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start, UINT prims) {
+  wa::g_renderer.drawWaterMask(dev, t, base, minIdx, nv, start, prims);
+}
 
 // ---------------------------------------------------------------- attach
 std::string exeDir() {
@@ -161,6 +164,7 @@ bool install() {
     return false;
   }
   wa::setResetCallback(&onReset);
+  wa::setWaterCallback(&onWater);
   WA_LOG("hooks installed (RenderWorld 0x%08X, ReleaseD3dResources 0x%08X)", (unsigned)wa::game::kRenderWorld,
          (unsigned)kReleaseD3dResources);
   return true;
