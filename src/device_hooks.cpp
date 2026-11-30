@@ -3,7 +3,10 @@
 #include <windows.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "config.h"
 #include "game.h"
@@ -199,6 +202,33 @@ const char* primName(D3DPRIMITIVETYPE t) {
   }
 }
 
+// Writes a vertex shader's bytecode next to WoW.exe once (wowatmos_vs_<address>.cso), to read its
+// constant layout with "fxc /dumpbin".
+void dumpShader(IDirect3DVertexShader9* vs) {
+  static void* s_dumped[64];
+  static int s_n = 0;
+  for (int i = 0; i < s_n; ++i)
+    if (s_dumped[i] == vs) return;
+  if (s_n >= 64) return;
+  s_dumped[s_n++] = vs;
+  UINT size = 0;
+  if (FAILED(vs->GetFunction(nullptr, &size)) || size == 0 || size > (1u << 20)) return;
+  std::vector<char> buf(size);
+  if (FAILED(vs->GetFunction(buf.data(), &size))) return;
+  char exe[MAX_PATH] = {};
+  GetModuleFileNameA(nullptr, exe, MAX_PATH);
+  std::string path = exe;
+  path = path.substr(0, path.find_last_of("\/") + 1);
+  char name[64];
+  std::snprintf(name, sizeof name, "wowatmos_vs_%p.cso", static_cast<void*>(vs));
+  path += name;
+  if (FILE* f = std::fopen(path.c_str(), "wb")) {
+    std::fwrite(buf.data(), 1, size, f);
+    std::fclose(f);
+    WA_LOG("dumped vertex shader %p (%u bytes) to %s", static_cast<void*>(vs), size, name);
+  }
+}
+
 void logDraw(IDirect3DDevice9* dev, const char* kind, D3DPRIMITIVETYPE type, UINT prims, UINT verts) {
   if (g_logDraws >= kMaxLoggedDraws) return;
   ++g_logDraws;
@@ -241,6 +271,7 @@ void logDraw(IDirect3DDevice9* dev, const char* kind, D3DPRIMITIVETYPE type, UIN
          world._41, world._42, world._43, view._41, view._42, view._43,
          vp.X, vp.Y, vp.Width, vp.Height, vp.MinZ, vp.MaxZ);
 
+  if (vs) dumpShader(vs);
   if (vs && g_vsDrawsLogged < 40) {
     ++g_vsDrawsLogged;
     for (int r = 0; r < 12; ++r)
