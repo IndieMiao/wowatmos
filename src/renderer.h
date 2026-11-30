@@ -64,6 +64,9 @@ class Renderer {
   void drawRays(IDirect3DDevice9* dev);
   void drawAo(IDirect3DDevice9* dev);
   void onOpaqueDoneAo(IDirect3DDevice9* dev);
+  // copies the bound depth (INTZ) into an R32F target of the depth's size
+  bool copyDepth(IDirect3DDevice9* dev, IDirect3DTexture9*& tex, IDirect3DSurface9*& surf);
+  void restoreDepthAfterWater(IDirect3DDevice9* dev);
   bool computeCamera();
   void updateFrameState(float dt);
 
@@ -78,6 +81,7 @@ class Renderer {
   IDirect3DPixelShader9* m_maskPs = nullptr;
   IDirect3DPixelShader9* m_textMaskPs = nullptr;
   IDirect3DPixelShader9* m_copyPs = nullptr;
+  IDirect3DPixelShader9* m_restorePs = nullptr;
   IDirect3DPixelShader9* m_shadowPs = nullptr;
   IDirect3DPixelShader9* m_aoPs = nullptr;
   IDirect3DPixelShader9* m_aoBlurPs = nullptr;
@@ -125,6 +129,9 @@ class Renderer {
   IDirect3DTexture9* m_bedTex = nullptr;    // R32F depth before the water (river / lake bed)
   IDirect3DSurface9* m_bedSurf = nullptr;
   unsigned m_bedFrame = ~0u;
+  IDirect3DTexture9* m_surfTex = nullptr;   // R32F depth with the water surfaces (for the fog)
+  IDirect3DSurface9* m_surfSurf = nullptr;
+  unsigned m_surfFrame = ~0u;
   IDirect3DTexture9* m_aoTex[2] = {};      // half-size AO (r) + view depth (g), ping-pong
   IDirect3DSurface9* m_aoSurf[2] = {};
   IDirect3DTexture9* m_aoSceneTex = nullptr;  // copy of the scene for the GI apply pass

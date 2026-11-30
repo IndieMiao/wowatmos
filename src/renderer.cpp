@@ -16,6 +16,7 @@
 #include "mask_ps.h"
 #include "textmask_ps.h"
 #include "depthcopy_ps.h"
+#include "depthrestore_ps.h"
 #include "shadow_ps.h"
 #include "ao_ps.h"
 #include "aoblur_ps.h"
@@ -131,6 +132,9 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_maskPs = nullptr;
     m_textMaskPs = nullptr;
     m_copyPs = nullptr;
+    m_restorePs = nullptr;
+    m_surfTex = nullptr;
+    m_surfSurf = nullptr;
     m_shadowPs = nullptr;
     m_aoPs = m_aoBlurPs = m_aoApplyPs = nullptr;
     m_aoTex[0] = m_aoTex[1] = nullptr;
@@ -195,6 +199,9 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
 
   if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_textmask_ps), &m_textMaskPs)))
     WA_LOG("renderer: text mask shader failed, names may get fogged");
+
+  if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_depthrestore_ps), &m_restorePs)))
+    WA_LOG("renderer: depth restore shader failed, names over water may hide");
 
   // 64^3 tileable value noise for the fog patches (L8, managed: survives Reset)
   {
@@ -332,6 +339,9 @@ void Renderer::releaseDefaultPool() {
   safeRelease(m_bedSurf);
   safeRelease(m_bedTex);
   m_bedFrame = ~0u;
+  safeRelease(m_surfSurf);
+  safeRelease(m_surfTex);
+  m_surfFrame = ~0u;
   safeRelease(m_maskSurf);
   safeRelease(m_maskTex);
   safeRelease(m_sceneSurf);
@@ -372,6 +382,7 @@ void Renderer::releaseAll() {
   safeRelease(m_maskPs);
   safeRelease(m_textMaskPs);
   safeRelease(m_copyPs);
+  safeRelease(m_restorePs);
   safeRelease(m_shadowPs);
   safeRelease(m_aoPs);
   safeRelease(m_aoBlurPs);
@@ -1004,7 +1015,7 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
 
 void Renderer::captureBed(IDirect3DDevice9* dev) {
   // needs the swap mode (our INTZ is the depth buffer) and last frame's setup
-  if (!g_cfg.enabled || !g_cfg.waterEnabled || g_cfg.waterDepthDensity <= 0.f || !m_copyPs || !m_vs ||
+  if (!g_cfg.enabled || !g_cfg.waterEnabled || !m_copyPs || !m_vs ||
       m_mode != 2 || !m_depthTex || !m_stateBlock || dev != m_dev || m_failed)
     return;
   if (!m_bedTex) {
@@ -1395,6 +1406,87 @@ void Renderer::midFramePasses(IDirect3DDevice9* dev, int passes) {
 void Renderer::onWaterDone(IDirect3DDevice9* dev) {
   if (m_waterPassFrame == g_capture.frameId) return;
   midFramePasses(dev, kPassWater);
+  restoreDepthAfterWater(dev);
+}
+
+bool Renderer::copyDepth(IDirect3DDevice9* dev, IDirect3DTexture9*& tex, IDirect3DSurface9*& surf) {
+  if (!tex) {
+    if (FAILED(dev->CreateTexture(m_depthW, m_depthH, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT, &tex,
+                                  nullptr)) ||
+        FAILED(tex->GetSurfaceLevel(0, &surf))) {
+      safeRelease(surf);
+      safeRelease(tex);
+      return false;
+    }
+  }
+  dev->SetRenderTarget(0, surf);
+  D3DVIEWPORT9 vp = {0, 0, m_depthW, m_depthH, 0.f, 1.f};
+  dev->SetViewport(&vp);
+  const float halfPixel[4] = {-1.f / float(m_depthW), 1.f / float(m_depthH), 0.f, 0.f};
+  const float copyC[4] = {1.f / float(m_depthW), 1.f / float(m_depthH), 0.f, 0.f};
+  dev->SetVertexShader(m_vs);
+  dev->SetPixelShader(m_copyPs);
+  dev->SetVertexShaderConstantF(0, halfPixel, 1);
+  dev->SetPixelShaderConstantF(0, copyC, 1);
+  dev->SetFVF(D3DFVF_XYZ);
+  dev->SetTexture(0, m_depthTex);
+  dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+  dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+  dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+  dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+  const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
+  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  return true;
+}
+
+// The water surfaces were made to write depth (our passes measure to the
+// surface, not the bed). Keep that depth for the fog, then put the depth the
+// game had before its water back, so names and particles drawn later
+// depth-test as the game intends (the water hid parts of them).
+void Renderer::restoreDepthAfterWater(IDirect3DDevice9* dev) {
+  if (!m_restorePs || !m_copyPs || !m_vs || m_mode != 2 || !m_depthTex || !m_stateBlock || dev != m_dev ||
+      m_failed || m_bedFrame != g_capture.frameId || !m_bedTex)
+    return;
+  IDirect3DSurface9* rt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+  IDirect3DSurface9* ds = nullptr;
+  dev->GetDepthStencilSurface(&ds);
+  m_stateBlock->Capture();
+
+  // 1: the depth with the water surfaces, for the fog at the end of the frame
+  setDepthStencilRaw(dev, nullptr);
+  if (copyDepth(dev, m_surfTex, m_surfSurf)) m_surfFrame = g_capture.frameId;
+
+  // 2: the bed depth back into the depth buffer (depth only)
+  dev->SetRenderTarget(0, rt);
+  setDepthStencilRaw(dev, m_depthSurf);
+  D3DVIEWPORT9 vp = {0, 0, m_depthW, m_depthH, 0.f, 1.f};
+  dev->SetViewport(&vp);
+  const float copyC[4] = {1.f / float(m_depthW), 1.f / float(m_depthH), 0.f, 0.f};
+  dev->SetPixelShader(m_restorePs);
+  dev->SetPixelShaderConstantF(0, copyC, 1);
+  dev->SetTexture(0, m_bedTex);
+  dev->SetRenderState(D3DRS_ZENABLE, TRUE);
+  dev->SetRenderState(D3DRS_ZFUNC, D3DCMP_ALWAYS);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+  const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
+  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+
+  setDepthStencilRaw(dev, ds);
+  m_stateBlock->Apply();
+  if (ds) ds->Release();
+  rt->Release();
+  if (frameLogActiveNow()) WA_LOG("water done: depth with water kept for the fog, bed depth restored");
 }
 
 void Renderer::drawRays(IDirect3DDevice9* dev) {
@@ -1746,7 +1838,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     dev->SetSamplerState(4, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
   }
 
-  if (passes & kPassFog) dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  if (passes & kPassFog) {
+    if (m_surfFrame == g_capture.frameId && m_surfTex) dev->SetTexture(0, m_surfTex);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  }
 }
 
 void Renderer::render(IDirect3DDevice9* dev) {
