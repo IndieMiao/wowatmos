@@ -28,12 +28,20 @@ local SLIDERS_RIGHT = {
   { "fog.heightSmooth",  "Height follow (seconds)", 0,     10,    0.5 },
 }
 
+local SLIDERS_RAYS = {
+  { "rays.intensity",    "God rays intensity",      0,     2,     0.05 },
+  { "rays.length",       "God rays length",         0.1,   1,     0.05 },
+  { "rays.decay",        "God rays falloff",        0.9,   0.999, 0.001 },
+  { "rays.radius",       "God rays source radius",  0.05,  1.5,   0.05 },
+}
+
 local CHECKS = {
   { "general.enabled", "All effects" },
   { "fog.enabled",     "Height fog" },
+  { "rays.enabled",    "God rays" },
 }
 
-local DEBUG_NAMES = { [0] = "off", "depth", "world grid", "fog opacity", "sun glow" }
+local DEBUG_NAMES = { [0] = "off", "depth", "world grid", "fog opacity", "sun glow", "god rays" }
 
 local function Print(msg)
   DEFAULT_CHAT_FRAME:AddMessage("|cff7fbfffWowAtmos|r: " .. msg)
@@ -126,7 +134,7 @@ end
 function WA.Build()
   local f = CreateFrame("Frame", "WowAtmosFrame", UIParent)
   f:SetWidth(620)
-  f:SetHeight(470)
+  f:SetHeight(660)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   f:SetFrameStrata("DIALOG")
   f:SetBackdrop({
@@ -154,17 +162,17 @@ function WA.Build()
   local x0, x1 = 30, 330
   local y = -50
   for i, def in ipairs(CHECKS) do
-    MakeCheck(f, def, x0 + (i - 1) * 150, y)
+    MakeCheck(f, def, x0 + (i - 1) * 120, y)
   end
 
   WA.debugButton = MakeButton(f, "Debug view", 160, function()
     local api = Api()
     if not api then return end
-    local v = math.mod((api.Get("debug.view") or 0) + 1, 5)
+    local v = math.mod((api.Get("debug.view") or 0) + 1, 6)
     api.Set("debug.view", v)
     WA.Refresh()
   end)
-  WA.debugButton:SetPoint("TOPLEFT", f, "TOPLEFT", x1 + 100, y)
+  WA.debugButton:SetPoint("TOPLEFT", f, "TOPLEFT", x1 + 110, y)
 
   y = -100
   for i, def in ipairs(SLIDERS_LEFT) do
@@ -172,6 +180,10 @@ function WA.Build()
   end
   for i, def in ipairs(SLIDERS_RIGHT) do
     MakeSlider(f, def, x1, y - (i - 1) * 45)
+  end
+  local yRays = y - (table.getn(SLIDERS_LEFT)) * 45
+  for i, def in ipairs(SLIDERS_RAYS) do
+    MakeSlider(f, def, x0, yRays - (i - 1) * 45)
   end
 
   local save = MakeButton(f, "Save", 100, function()

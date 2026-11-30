@@ -4,6 +4,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <string>
 
 namespace wa::log {
 
@@ -17,7 +18,15 @@ void open(const char* path) {
     g_lockInit = true;
   }
   EnterCriticalSection(&g_lock);
-  if (!g_file) g_file = std::fopen(path, "w");
+  if (!g_file) {
+    // keep the previous session's log (frame logs get lost otherwise)
+    std::string old = std::string(path);
+    size_t dot = old.rfind('.');
+    old = (dot == std::string::npos ? old : old.substr(0, dot)) + ".old.log";
+    std::remove(old.c_str());
+    std::rename(path, old.c_str());
+    g_file = std::fopen(path, "w");
+  }
   LeaveCriticalSection(&g_lock);
 }
 

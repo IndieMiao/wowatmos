@@ -38,6 +38,13 @@ struct Config {
   float fog2Falloff = 0.004f;
   float fog2HeightOffset = 0.0f;
 
+  // [rays] screen-space god rays from the sun
+  bool raysEnabled = true;
+  float raysIntensity = 0.6f;  // brightness of the shafts
+  float raysLength = 0.9f;     // 0..1: how far toward the sun each pixel looks
+  float raysDecay = 0.965f;    // 0.9..0.999: how fast a shaft fades with distance from the sun
+  float raysRadius = 0.45f;    // screen heights around the sun whose sky emits rays
+
   // [sun]
   int sunSource = 0;          // 0 = the game's directional light, 1 = fixed below
   float sunAzimuth = 135.0f;  // degrees, for sunSource = 1
@@ -45,7 +52,7 @@ struct Config {
   float sunSmooth = 1.0f;     // seconds the sun direction takes to follow a change
 
   // [debug]
-  int debugView = 0;          // 0 off, 1 linear depth, 2 world grid, 3 fog opacity, 4 sun glow only
+  int debugView = 0;          // 0 off, 1 linear depth, 2 world grid, 3 fog opacity, 4 sun glow, 5 god rays only
   bool timing = true;         // log GPU time of our passes every 10 seconds
 };
 

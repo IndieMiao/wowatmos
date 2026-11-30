@@ -51,12 +51,18 @@ static const Entry kEntries[] = {
   E("fog2", "falloff", Float, fog2Falloff, "second layer: 1/yards; small = barely thins with height, so it grows with distance"),
   E("fog2", "heightOffset", Float, fog2HeightOffset, "second layer: base height relative to your feet"),
 
+  E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
+  E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
+  E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),
+  E("rays", "decay", Float, raysDecay, "0.9..0.999: how fast a shaft fades away from the sun"),
+  E("rays", "radius", Float, raysRadius, "screen heights around the sun whose sky emits rays"),
+
   E("sun", "source", Int, sunSource, "0 = the game's own sun light, 1 = fixed azimuth/elevation below"),
   E("sun", "azimuth", Float, sunAzimuth, "degrees, for source = 1"),
   E("sun", "elevation", Float, sunElevation, "degrees, for source = 1"),
   E("sun", "smooth", Float, sunSmooth, "seconds the sun direction takes to follow a change"),
 
-  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow"),
+  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow, 5 god rays (with the sun marked)"),
   E("debug", "timing", Bool, timing, "1 = log the GPU time of the passes every 10 seconds"),
 };
 #undef E

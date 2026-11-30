@@ -27,6 +27,9 @@ float4 c_sunDir : register(c10);
 float4 c_sunColor : register(c11);
 float4 c_band[6] : register(c12);
 float4 c_fog2 : register(c18);
+float4 c_rays : register(c20);     // rgb = god ray colour x intensity (0 = none this frame)
+float4 c_sunScreen : register(c21);  // sun position (render target uv), aspect, rays valid
+sampler2D s_rays : register(s1);   // quarter-size god rays
 
 sampler2D s_depth : register(s0);  // INTZ depth, point sampled
 

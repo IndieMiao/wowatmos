@@ -53,7 +53,7 @@ void pollHotkeys() {
       wa::g_cfg.enabled = !wa::g_cfg.enabled;
       WA_LOG("hotkey: effects %s", wa::g_cfg.enabled ? "on" : "off");
     } else if (shift) {
-      wa::g_cfg.debugView = (wa::g_cfg.debugView + 1) % 5;
+      wa::g_cfg.debugView = (wa::g_cfg.debugView + 1) % 6;
       WA_LOG("hotkey: debug view %d", wa::g_cfg.debugView);
     } else {
       // keep the in-game toggles across a reload

@@ -85,8 +85,18 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float3 sunLight = c_sunColor.rgb * (c_sunDir.w * c_sunColor.w * sunPhase);
   float3 inscatter = c_fogColor.rgb + sunLight;
 
+  float2 uvFull = (vpos + 0.5) * c_target.zw;
+  float rays = c_sunScreen.w > 0.5 ? tex2Dlod(s_rays, float4(uvFull, 0, 0)).r : 0.0;
+
+  if (debugView > 4.5 && debugView < 5.5) {
+    // 5: god rays alone, with a ring where the sun is taken to be
+    float2 dd = (uvFull - c_sunScreen.xy) * float2(c_sunScreen.z, 1.0);
+    float ring = abs(length(dd) - 0.03) < 0.003 ? 1.0 : 0.0;
+    return float4(rays + ring, rays, rays, 1.0);
+  }
   if (debugView > 2.5 && debugView < 3.5) return float4(opacity, opacity, opacity, 1.0);
   if (debugView > 3.5 && debugView < 4.5) return float4(sunLight * opacity, 1.0);
 
-  return float4(inscatter * opacity, opacity);
+  // god rays: sunlight scattered toward the eye, added over everything
+  return float4(inscatter * opacity + c_rays.rgb * rays, opacity);
 }

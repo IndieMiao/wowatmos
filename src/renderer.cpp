@@ -9,6 +9,7 @@
 #include "device_hooks.h"
 #include "fog_ps.h"
 #include "fullscreen_vs.h"
+#include "rays_ps.h"
 #include "game.h"
 #include "log.h"
 
@@ -114,6 +115,9 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     WA_LOG("renderer: device changed %p -> %p", m_dev, dev);
     m_vs = nullptr;
     m_fogPs = nullptr;
+    m_raysPs = nullptr;
+    m_raysTex = nullptr;
+    m_raysSurf = nullptr;
     m_depthTex = nullptr;
     m_stateBlock = nullptr;
     for (auto& t : m_timing) t = TimingSlot{};
@@ -134,6 +138,9 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_failed = true;
     return false;
   }
+
+  hr = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_rays_ps), &m_raysPs);
+  if (FAILED(hr)) WA_LOG("renderer: CreatePixelShader(rays) failed %08lX, god rays off", hr);
 
   // Format support, for the log: the resolve is attempted either way.
   IDirect3D9* d3d = nullptr;
@@ -227,6 +234,10 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
 }
 
 void Renderer::releaseDefaultPool() {
+  safeRelease(m_raysSurf);
+  safeRelease(m_raysTex);
+  m_raysW = m_raysH = 0;
+  m_raysValid = false;
   setDepthSubstitute(nullptr, nullptr);
   if (m_gameDepth) {
     // swap mode: put the game's own depth buffer back before ours goes away
@@ -258,6 +269,7 @@ void Renderer::releaseAll() {
   releaseDefaultPool();
   safeRelease(m_vs);
   safeRelease(m_fogPs);
+  safeRelease(m_raysPs);
   m_dev = nullptr;
   m_failed = false;
   WA_LOG("renderer: released everything (device destroy)");
@@ -422,11 +434,133 @@ void Renderer::resolveDepth(IDirect3DDevice9* dev) {
   dev->SetRenderState(D3DRS_POINTSIZE, 0x3f800000);  // 1.0f
 }
 
+// Depth bands that hold surfaces, the widest (the main world band) first.
+// Flat ranges and the sky dome's band (z 0.975-0.98, drawn with the main
+// projection) are left out: bands other than the main one count only when they
+// have a projection of their own (the far terrain band does).
+int Renderer::surfaceBands(int order[]) const {
+  const WorldCapture& c = g_capture;
+  int n = 0;
+  for (int i = 0; i < c.bandCount; ++i)
+    if (c.bands[i].maxZ - c.bands[i].minZ > 1e-4f) order[n++] = i;
+  for (int i = 0; i < n; ++i)
+    for (int j = i + 1; j < n; ++j) {
+      const DepthBand& bi = c.bands[order[i]];
+      const DepthBand& bj = c.bands[order[j]];
+      if (bj.maxZ - bj.minZ > bi.maxZ - bi.minZ) std::swap(order[i], order[j]);
+    }
+  if (n == 0) return 0;
+  const D3DMATRIX& mainProj = c.bands[order[0]].proj;
+  int kept = 1;
+  for (int i = 1; i < n; ++i) {
+    const D3DMATRIX& p = c.bands[order[i]].proj;
+    bool sameProj = std::fabs(p._33 - mainProj._33) < 1e-4f && std::fabs(p._43 - mainProj._43) < 1e-3f;
+    if (!sameProj) order[kept++] = order[i];
+  }
+  return kept;
+}
+
+// Where the sun is on screen (render target uv) and how strongly rays should
+// show: full on screen, fading out as the sun leaves the view, none behind us
+// or under the horizon.
+bool Renderer::sunOnScreen(float uv[2], float& fade) const {
+  const WorldCapture& c = g_capture;
+  int order[WorldCapture::kMaxBands];
+  if (surfaceBands(order) == 0) return false;
+  const D3DMATRIX& p = c.bands[order[0]].proj;
+  float v[3];
+  for (int k = 0; k < 3; ++k)
+    v[k] = m_sunDir[0] * m_viewRot.m[0][k] + m_sunDir[1] * m_viewRot.m[1][k] + m_sunDir[2] * m_viewRot.m[2][k];
+  if (v[2] < 0.05f) return false;
+  float nx = p._11 * v[0] / v[2] + p._31;
+  float ny = p._22 * v[1] / v[2] + p._32;
+  const D3DVIEWPORT9& vp = c.viewport;
+  float px = float(vp.X) + (nx * 0.5f + 0.5f) * float(vp.Width);
+  float py = float(vp.Y) + (0.5f - ny * 0.5f) * float(vp.Height);
+  uv[0] = px / float(m_depthW);
+  uv[1] = py / float(m_depthH);
+  float off = std::fabs(nx) > std::fabs(ny) ? std::fabs(nx) : std::fabs(ny);
+  fade = clampf(1.f - (off - 1.f) / 0.6f, 0.f, 1.f) * smoothstepf(-0.02f, 0.08f, m_sunDir[2]);
+  return fade > 0.f;
+}
+
+void Renderer::drawRays(IDirect3DDevice9* dev) {
+  m_raysValid = false;
+  if (!g_cfg.raysEnabled || g_cfg.raysIntensity <= 0.f || !m_raysPs) return;
+  if (!sunOnScreen(m_sunUv, m_raysFade)) return;
+
+  UINT w = (m_depthW + 3) / 4, h = (m_depthH + 3) / 4;
+  if (!m_raysTex || w != m_raysW || h != m_raysH) {
+    safeRelease(m_raysSurf);
+    safeRelease(m_raysTex);
+    if (FAILED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &m_raysTex,
+                                  nullptr)) ||
+        FAILED(m_raysTex->GetSurfaceLevel(0, &m_raysSurf))) {
+      WA_LOG("renderer: god rays target %ux%u failed", w, h);
+      safeRelease(m_raysTex);
+      return;
+    }
+    m_raysW = w;
+    m_raysH = h;
+    WA_LOG("renderer: god rays target %ux%u", w, h);
+  }
+
+  // first depth value that counts as sky: just past the farthest surface band
+  const WorldCapture& c = g_capture;
+  int order[WorldCapture::kMaxBands];
+  int n = surfaceBands(order);
+  float skyMin = 0.f;
+  for (int i = 0; i < n; ++i)
+    if (c.bands[order[i]].maxZ > skyMin) skyMin = c.bands[order[i]].maxZ;
+  skyMin += 0.002f;
+
+  const float decay = clampf(g_cfg.raysDecay, 0.8f, 0.999f);
+  float norm = (1.f - std::pow(decay, 48.f)) / (1.f - decay);  // sum of the weights
+  const float consts[3][4] = {
+      {m_sunUv[0], m_sunUv[1], clampf(g_cfg.raysLength, 0.f, 1.f), decay},
+      {1.f / float(w), 1.f / float(h), float(m_depthW) / float(m_depthH), clampf(g_cfg.raysRadius, 0.01f, 2.f)},
+      {skyMin, 1.f / (norm * 0.35f), 0.f, 0.f},  // ~1 looking at the sun through open sky
+  };
+
+  IDirect3DSurface9* gameRt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &gameRt)) || !gameRt) return;
+  dev->SetRenderTarget(0, m_raysSurf);
+  D3DVIEWPORT9 rvp = {0, 0, w, h, 0.f, 1.f};
+  dev->SetViewport(&rvp);
+  const float halfPixel[4] = {-1.f / float(w), 1.f / float(h), 0.f, 0.f};
+  dev->SetVertexShader(m_vs);
+  dev->SetPixelShader(m_raysPs);
+  dev->SetVertexShaderConstantF(0, halfPixel, 1);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 3);
+  dev->SetFVF(D3DFVF_XYZ);
+  dev->SetTexture(0, m_depthTex);
+  dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+  dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+  dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+  dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+  const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
+  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  dev->SetRenderTarget(0, gameRt);
+  gameRt->Release();
+  m_raysValid = true;
+}
+
 void Renderer::drawFog(IDirect3DDevice9* dev) {
   const WorldCapture& c = g_capture;
   const D3DVIEWPORT9& vp = c.viewport;
 
-  float consts[19][4] = {};
+  float consts[22][4] = {};
   // inverse view rotation = transpose of the rotation part
   for (int r = 0; r < 3; ++r)
     for (int k = 0; k < 3; ++k) consts[r][k] = m_viewRot.m[k][r];
@@ -457,6 +591,18 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[9][1] = float((fc >> 8) & 0xFF) / 255.f * g_cfg.fogBrightness;
   consts[9][2] = float(fc & 0xFF) / 255.f * g_cfg.fogBrightness;
 
+  if (m_raysValid) {
+    float k = g_cfg.raysIntensity * m_raysFade;
+    consts[20][0] = m_sunColor[0] * k;
+    consts[20][1] = m_sunColor[1] * k;
+    consts[20][2] = m_sunColor[2] * k;
+    consts[20][3] = 1.f;
+  }
+  consts[21][0] = m_sunUv[0];
+  consts[21][1] = m_sunUv[1];
+  consts[21][2] = float(m_depthW) / float(m_depthH);
+  consts[21][3] = m_raysValid ? 1.f : 0.f;
+
   consts[18][0] = g_cfg.fog2Density;
   consts[18][1] = g_cfg.fog2Falloff;
   consts[18][2] = m_fogBase + g_cfg.fog2HeightOffset;
@@ -470,31 +616,9 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[11][2] = m_sunColor[2];
   consts[11][3] = smoothstepf(-0.05f, 0.15f, m_sunDir[2]);  // sun below the horizon: no glow
 
-  // depth bands, the widest (the main world band) first; flat ranges (sky) are skipped
   int order[WorldCapture::kMaxBands];
-  int n = 0;
-  for (int i = 0; i < c.bandCount; ++i)
-    if (c.bands[i].maxZ - c.bands[i].minZ > 1e-4f) order[n++] = i;
-  for (int i = 0; i < n; ++i)
-    for (int j = i + 1; j < n; ++j) {
-      const DepthBand& bi = c.bands[order[i]];
-      const DepthBand& bj = c.bands[order[j]];
-      if (bj.maxZ - bj.minZ > bi.maxZ - bi.minZ) std::swap(order[i], order[j]);
-    }
+  int n = surfaceBands(order);
   if (n == 0) return;
-  // The sky dome is drawn in its own narrow band (z 0.975-0.98) with the main
-  // projection. Bands other than the main one count as surfaces only when they
-  // have a projection of their own (the far terrain band does).
-  {
-    const D3DMATRIX& mainProj = c.bands[order[0]].proj;
-    int kept = 1;
-    for (int i = 1; i < n; ++i) {
-      const D3DMATRIX& p = c.bands[order[i]].proj;
-      bool sameProj = std::fabs(p._33 - mainProj._33) < 1e-4f && std::fabs(p._43 - mainProj._43) < 1e-3f;
-      if (!sameProj) order[kept++] = order[i];
-    }
-    n = kept;
-  }
   if (n > 3) n = 3;  // the shader decodes three bands
   consts[6][1] = float(n);
   for (int i = 0; i < n; ++i) {
@@ -515,7 +639,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetVertexShader(m_vs);
   dev->SetPixelShader(m_fogPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
-  dev->SetPixelShaderConstantF(0, &consts[0][0], 19);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 22);
   dev->SetFVF(D3DFVF_XYZ);
 
   dev->SetTexture(0, m_depthTex);
@@ -525,6 +649,14 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
   dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
   dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+
+  dev->SetTexture(1, m_raysValid ? m_raysTex : nullptr);
+  dev->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+  dev->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+  dev->SetSamplerState(1, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  dev->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(1, D3DSAMP_SRGBTEXTURE, FALSE);
 
   const bool debug = g_cfg.debugView != 0;
   dev->SetRenderState(D3DRS_ZENABLE, FALSE);
@@ -597,14 +729,17 @@ void Renderer::render(IDirect3DDevice9* dev) {
   g_internal = true;
   m_stateBlock->Capture();
   timingBegin(dev);
-  if (m_mode == 1) {
-    resolveDepth(dev);
-    drawFog(dev);
-  } else {
-    // swap: the depth we read is the bound depth buffer; unbind it while we sample it
+  if (m_mode == 1) resolveDepth(dev);
+  {
+    // Our passes sample the depth (in swap mode it is the bound depth buffer)
+    // and the rays pass renders to a smaller target: no depth buffer meanwhile.
+    IDirect3DSurface9* ds = nullptr;
+    dev->GetDepthStencilSurface(&ds);
     setDepthStencilRaw(dev, nullptr);
+    drawRays(dev);
     drawFog(dev);
-    setDepthStencilRaw(dev, m_depthSurf);
+    setDepthStencilRaw(dev, ds);
+    if (ds) ds->Release();
   }
   timingEnd(dev);
   m_stateBlock->Apply();

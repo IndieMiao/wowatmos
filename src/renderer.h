@@ -24,6 +24,9 @@ class Renderer {
   void releaseDefaultPool();
   void resolveDepth(IDirect3DDevice9* dev);
   void drawFog(IDirect3DDevice9* dev);
+  int surfaceBands(int order[]) const;
+  bool sunOnScreen(float uv[2], float& fade) const;
+  void drawRays(IDirect3DDevice9* dev);
   bool computeCamera();
   void updateFrameState(float dt);
   void timingBegin(IDirect3DDevice9* dev);
@@ -36,6 +39,7 @@ class Renderer {
   // device lifetime
   IDirect3DVertexShader9* m_vs = nullptr;
   IDirect3DPixelShader9* m_fogPs = nullptr;
+  IDirect3DPixelShader9* m_raysPs = nullptr;
   bool m_reszSupported = false;
 
   // D3DPOOL_DEFAULT: released on Reset
@@ -45,6 +49,12 @@ class Renderer {
   UINT m_depthW = 0, m_depthH = 0;
   int m_mode = 0;  // 1 resolve (RESZ), 2 swap
   IDirect3DStateBlock9* m_stateBlock = nullptr;
+  IDirect3DTexture9* m_raysTex = nullptr;  // quarter-size god rays
+  IDirect3DSurface9* m_raysSurf = nullptr;
+  UINT m_raysW = 0, m_raysH = 0;
+  bool m_raysValid = false;                // drawn this frame
+  float m_sunUv[2] = {0.5f, 0.5f};         // sun position this frame (render target uv)
+  float m_raysFade = 0.f;
 
   // GPU timing (ring of query sets so we never wait on the GPU)
   static constexpr int kTimingSlots = 4;
