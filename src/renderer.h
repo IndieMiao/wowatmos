@@ -98,6 +98,8 @@ class Renderer {
   // per-frame derived state
   float m_sunDir[3] = {0.4f, 0.0f, 0.9f};  // toward the sun, world space
   float m_sunColor[3] = {1.0f, 0.9f, 0.75f};
+  float m_lightDir[3] = {0.4f, 0.0f, 0.9f};  // toward the game's directional light (water glints), smoothed
+  bool m_lightInit = false;
   bool m_sunInit = false;
   D3DMATRIX m_viewRot{};       // camera rotation (VIEW without translation)
   float m_camPos[3] = {0, 0, 0};  // camera position, world yards

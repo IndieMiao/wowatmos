@@ -476,6 +476,22 @@ void Renderer::updateFrameState(float dt) {
       }
     }
   }
+  if (fromSky) {
+    // taken from the sky above
+  } else if (g_cfg.sunSource == 1 || !c.haveSun) {
+    // WoW world axes: +x north, +y west, +z up. Azimuth 0 = north, 90 = east.
+    float az = g_cfg.sunAzimuth * 3.14159265f / 180.f;
+    float el = g_cfg.sunElevation * 3.14159265f / 180.f;
+    target[0] = std::cos(el) * std::cos(az);
+    target[1] = -std::cos(el) * std::sin(az);
+    target[2] = std::sin(el);
+  } else {
+    // D3DLIGHT9::Direction is the way the light travels
+    target[0] = -c.sunDirection.x;
+    target[1] = -c.sunDirection.y;
+    target[2] = -c.sunDirection.z;
+  }
+  normalize3(target);
   if (frameLoggedThisFrame()) {
     // where every sky body lands on screen, to compare with a screenshot
     int order[WorldCapture::kMaxBands];
@@ -493,26 +509,24 @@ void Renderer::updateFrameState(float dt) {
                vp.X + (nx * 0.5f + 0.5f) * vp.Width, vp.Y + (0.5f - ny * 0.5f) * vp.Height, vp.Width, vp.Height);
       }
     }
-    WA_LOG("sun: light direction (%.3f %.3f %.3f), chosen toward-sun (%.3f %.3f %.3f) from %s",
+    WA_LOG("sun: light direction (%.3f %.3f %.3f), sun used for rays (%.3f %.3f %.3f) from %s",
            c.sunDirection.x, c.sunDirection.y, c.sunDirection.z, target[0], target[1], target[2],
            fromSky ? "a sky body" : "the light / fixed");
   }
-  if (fromSky) {
-    // taken from the sky above
-  } else if (g_cfg.sunSource == 1 || !c.haveSun) {
-    // WoW world axes: +x north, +y west, +z up. Azimuth 0 = north, 90 = east.
-    float az = g_cfg.sunAzimuth * 3.14159265f / 180.f;
-    float el = g_cfg.sunElevation * 3.14159265f / 180.f;
-    target[0] = std::cos(el) * std::cos(az);
-    target[1] = -std::cos(el) * std::sin(az);
-    target[2] = std::sin(el);
-  } else {
-    // D3DLIGHT9::Direction is the way the light travels
-    target[0] = -c.sunDirection.x;
-    target[1] = -c.sunDirection.y;
-    target[2] = -c.sunDirection.z;
+
+  // the game's light direction, for the water glints (it sits lower than the sun sprite)
+  if (c.haveSun) {
+    float l[3] = {-c.sunDirection.x, -c.sunDirection.y, -c.sunDirection.z};
+    normalize3(l);
+    if (!m_lightInit) {
+      for (int i = 0; i < 3; ++i) m_lightDir[i] = l[i];
+      m_lightInit = true;
+    } else {
+      float k = g_cfg.sunSmooth > 0.f ? 1.f - std::exp(-dt / g_cfg.sunSmooth) : 1.f;
+      for (int i = 0; i < 3; ++i) m_lightDir[i] += (l[i] - m_lightDir[i]) * k;
+      normalize3(m_lightDir);
+    }
   }
-  normalize3(target);
   if (c.haveSun && g_cfg.sunSource != 1) {
     m_sunColor[0] = clampf(c.sunDiffuse.r, 0.f, 2.f);
     m_sunColor[1] = clampf(c.sunDiffuse.g, 0.f, 2.f);
@@ -1067,7 +1081,8 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
     auto wrap = [](double v) { return float(v - std::floor(v)); };
     D3DCOLOR deep = g_cfg.waterDeepColor;
     const bool haveBed = m_bedFrame == g_capture.frameId && m_bedTex && g_cfg.waterDepthDensity > 0.f;
-    const float wc[5][4] = {
+    const float* glint = g_cfg.waterGlintSource == 1 || !m_lightInit ? m_sunDir : m_lightDir;
+    const float wc[6][4] = {
         {g_cfg.waterHighlightEnabled ? g_cfg.waterHighlight * m_outdoor : 0.f,
          g_cfg.waterShininess > 1.f ? g_cfg.waterShininess : 1.f,
          clampf(g_cfg.waterReflection, 0.f, 1.f), g_cfg.waterRipple},
@@ -1078,8 +1093,9 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
          haveBed ? 1.f : 0.f},
         {clampf(g_cfg.waterHighlightFresnel, 0.f, 1.f), clampf(g_cfg.waterHighlightFresnelPower, 0.5f, 16.f),
          clampf(g_cfg.waterHighlightGrazingBoost, 0.f, 20.f), 0.f},
+        {glint[0], glint[1], glint[2], smoothstepf(-0.05f, 0.15f, glint[2])},
     };
-    dev->SetPixelShaderConstantF(24, &wc[0][0], 5);
+    dev->SetPixelShaderConstantF(24, &wc[0][0], 6);
     dev->SetTexture(6, haveBed ? m_bedTex : nullptr);
     dev->SetSamplerState(6, D3DSAMP_MINFILTER, D3DTEXF_POINT);
     dev->SetSamplerState(6, D3DSAMP_MAGFILTER, D3DTEXF_POINT);

@@ -12,6 +12,7 @@ float4 c_water1 : register(c25);  // normal map repeats per yard, highlight ripp
 float4 c_water2 : register(c26);  // scroll offsets: layer 1 xy, layer 2 xy
 float4 c_water3 : register(c27);  // deep water colour rgb, bed depth available
 float4 c_water4 : register(c28);  // highlight Fresnel: amount, power, boost at grazing angles
+float4 c_glint : register(c29);   // direction toward the light the glints reflect, its visibility
 
 sampler2D s_scene : register(s3);    // copy of the frame before this pass
 sampler2D s_mask : register(s4);     // 1 where water was drawn
@@ -79,12 +80,12 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float3 Nh = normalize(float3(slope * c_water1.y, 1.0));
   float3 Rh = reflect(-V, Nh);
   float shin = c_water0.y;
-  float spec = min(pow(saturate(dot(Rh, c_sunDir.xyz)), shin) * (shin + 8.0) / 25.0, 4.0);
+  float spec = min(pow(saturate(dot(Rh, c_glint.xyz)), shin) * (shin + 8.0) / 25.0, 4.0);
   // grazing angles reflect more: scale the highlight by a Fresnel-like curve of
   // the view angle to the (flat) water surface, so it is smooth on screen
   float grazing = pow(1.0 - saturate(V.z), c_water4.y);
   spec *= lerp(1.0, grazing * c_water4.z, c_water4.x);
-  float3 highlight = c_sunColor.rgb * (spec * c_water0.x * c_sunColor.w);
+  float3 highlight = c_sunColor.rgb * (spec * c_water0.x * c_glint.w);
 
   // --- reflection: a much flatter normal (the ripples only wobble it), always upward
   float3 Nr = normalize(float3(slope * 0.3, 1.0));

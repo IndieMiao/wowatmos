@@ -69,6 +69,7 @@ bool g_zWrite = true;
 // world positions then turned with the camera.
 D3DMATRIX g_curView{};
 bool g_curViewUsable = false;  // non-identity, not a billboard basis
+bool g_curViewBillboard = false;
 struct ViewTally {
   D3DMATRIX m;         // rotation (+ the last full translation seen with it)
   int draws;
@@ -115,6 +116,20 @@ bool isIdentity3x3(const D3DMATRIX& m) {
 // current viewport depth range, and counts the fog colour.
 void noteWorldDraw() {
   WorldCapture& c = g_capture;
+  if (g_curViewBillboard && g_curViewport.MinZ >= 0.97f) {
+    // a sun / moon sprite (sky depth range, incl. the glow drawn at depth 1.0 at the end)
+    int i = 0;
+    for (; i < c.bodyCount; ++i)
+      if (std::fabs(c.bodies[i].x - g_curView._41) + std::fabs(c.bodies[i].y - g_curView._42) +
+              std::fabs(c.bodies[i].z - g_curView._43) < 1e-3f)
+        break;
+    if (i == c.bodyCount && c.bodyCount < WorldCapture::kMaxBodies) {
+      D3DVECTOR& b = c.bodies[c.bodyCount++];
+      b.x = g_curView._41;
+      b.y = g_curView._42;
+      b.z = g_curView._43;
+    }
+  }
   if (g_curViewUsable && g_curViewport.MaxZ < 0.97f) {
     int i = 0;
     for (; i < g_viewTallyN; ++i)
@@ -264,19 +279,11 @@ HRESULT STDMETHODCALLTYPE hkSetTransform(IDirect3DDevice9* self, D3DTRANSFORMSTA
   }
   if (g_inWorld && !g_internal && m) {
     // a sky body's billboard matrix: rotation = fixed axis swap (|_13|, |_21|, |_32| = 1)
-    bool billboard = t == D3DTS_VIEW && isBillboardBasis(*m);
-    bool celestial = billboard && g_curViewport.MinZ >= 0.97f;
     if (t == D3DTS_VIEW) {
+      bool billboard = isBillboardBasis(*m);
       g_curView = *m;
+      g_curViewBillboard = billboard;
       g_curViewUsable = !billboard && !isIdentity3x3(*m);
-    }
-    if (celestial) {
-      if (g_capture.bodyCount < WorldCapture::kMaxBodies) {
-        D3DVECTOR& b = g_capture.bodies[g_capture.bodyCount++];
-        b.x = m->_41;
-        b.y = m->_42;
-        b.z = m->_43;
-      }
     }
     if (g_logActive && (t == D3DTS_VIEW || t == D3DTS_PROJECTION)) {
       logMatrix(t == D3DTS_VIEW ? "SetTransform VIEW" : "SetTransform PROJECTION", *m);

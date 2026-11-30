@@ -65,6 +65,7 @@ static const Entry kEntries[] = {
 
   E("water", "enabled", Bool, waterEnabled, "sun highlight and screen-space reflections on water (needs [depth] water = 1)"),
   E("water", "highlightEnabled", Bool, waterHighlightEnabled, "1 = sun / moon glints on the water"),
+  E("water", "glintSource", Int, waterGlintSource, "0 = glints from the game's light direction (lower in the sky), 1 = from the sun / moon drawn in the sky"),
   E("water", "highlight", Float, waterHighlight, "strength of the sun / moon highlight"),
   E("water", "shininess", Float, waterShininess, "highlight tightness: higher = smaller, sharper glints"),
   E("water", "reflection", Float, waterReflection, "0..1: strength of the reflections (times the Fresnel term)"),
