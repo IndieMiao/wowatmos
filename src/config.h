@@ -80,6 +80,15 @@ struct Config {
   float shadowReach = 5.f;       // yards (height) below a unit its shadow can fall; deeper surfaces stay lit
   int shadowSource = 0;          // 0 = the game's light direction, 1 = the sun / moon in the sky
 
+  // [ao] ground-truth ambient occlusion (GTAO), half resolution
+  bool aoEnabled = true;
+  float aoStrength = 0.8f;      // 0..1 how much of the occlusion darkens the scene
+  float aoRadius = 1.5f;        // yards: how far around a point occluders count
+  float aoPower = 1.5f;         // contrast of the result (1 = physical)
+  float aoDistance = 150.f;     // yards: AO fades out toward this view depth
+  float aoMaxPixels = 300.f;    // cap on the screen radius (full-size pixels) close to the camera
+  float aoBlurDepth = 0.05f;    // blur / upsample depth tolerance, as a fraction of the depth
+
   // [rays] screen-space god rays from the sun
   bool raysEnabled = true;
   float raysIntensity = 0.6f;  // brightness of the shafts
@@ -94,7 +103,7 @@ struct Config {
   float sunSmooth = 1.0f;     // seconds the sun direction takes to follow a change
 
   // [debug]
-  int debugView = 0;          // 0 off, 1 linear depth, 2 world grid, 3 fog opacity, 4 sun glow, 5 god rays only
+  int debugView = 0;          // 0 off, 1 linear depth, 2 world grid, 3 fog opacity, 4 sun glow, 5 god rays only, 6 water, 7 AO
   bool timing = true;         // log GPU time of our passes every 10 seconds
 };
 

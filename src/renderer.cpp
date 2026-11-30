@@ -16,6 +16,9 @@
 #include "mask_ps.h"
 #include "depthcopy_ps.h"
 #include "shadow_ps.h"
+#include "ao_ps.h"
+#include "aoblur_ps.h"
+#include "aoapply_ps.h"
 #include "game.h"
 #include "log.h"
 #include "noise.h"
@@ -127,6 +130,9 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_maskPs = nullptr;
     m_copyPs = nullptr;
     m_shadowPs = nullptr;
+    m_aoPs = m_aoBlurPs = m_aoApplyPs = nullptr;
+    m_aoTex[0] = m_aoTex[1] = nullptr;
+    m_aoSurf[0] = m_aoSurf[1] = nullptr;
     m_shadowTex = nullptr;
     m_shadowDS = nullptr;
     m_shadowRT = nullptr;
@@ -163,6 +169,14 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
 
   if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_shadow_ps), &m_shadowPs)))
     WA_LOG("renderer: CreatePixelShader(shadow) failed, unit shadows off");
+  if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_ao_ps), &m_aoPs)) ||
+      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_aoblur_ps), &m_aoBlurPs)) ||
+      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_aoapply_ps), &m_aoApplyPs))) {
+    WA_LOG("renderer: AO shaders failed, ambient occlusion off");
+    safeRelease(m_aoPs);
+    safeRelease(m_aoBlurPs);
+    safeRelease(m_aoApplyPs);
+  }
   hr = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_rays_ps), &m_raysPs);
   if (FAILED(hr)) WA_LOG("renderer: CreatePixelShader(rays) failed %08lX, god rays off", hr);
   if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_water_ps), &m_waterPs)) ||
@@ -302,6 +316,12 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
 }
 
 void Renderer::releaseDefaultPool() {
+  for (int i = 0; i < 2; ++i) {
+    safeRelease(m_aoSurf[i]);
+    safeRelease(m_aoTex[i]);
+  }
+  m_aoW = m_aoH = 0;
+  m_aoFrame = ~0u;
   safeRelease(m_shadowRT);
   safeRelease(m_shadowDS);
   safeRelease(m_shadowTex);
@@ -356,6 +376,9 @@ void Renderer::releaseAll() {
   safeRelease(m_maskPs);
   safeRelease(m_copyPs);
   safeRelease(m_shadowPs);
+  safeRelease(m_aoPs);
+  safeRelease(m_aoBlurPs);
+  safeRelease(m_aoApplyPs);
   safeRelease(m_noiseTex);
   safeRelease(m_waterNormals);
   m_dev = nullptr;
@@ -1005,6 +1028,161 @@ void Renderer::captureBed(IDirect3DDevice9* dev) {
   m_bedFrame = g_capture.frameId;
 }
 
+// ---------------------------------------------------------------- ambient occlusion
+void Renderer::onOpaqueDone(IDirect3DDevice9* dev) {
+  // mid-frame needs the swap mode (our INTZ is the depth buffer being drawn)
+  if (!g_cfg.enabled || !g_cfg.aoEnabled || !m_aoPs || m_mode != 2 || !m_depthTex || !m_stateBlock || dev != m_dev ||
+      m_failed || m_aoFrame == g_capture.frameId)
+    return;
+  IDirect3DSurface9* ds = nullptr;
+  dev->GetDepthStencilSurface(&ds);
+  m_stateBlock->Capture();
+  setDepthStencilRaw(dev, nullptr);  // we sample it
+  drawAo(dev);
+  setDepthStencilRaw(dev, ds);
+  m_stateBlock->Apply();
+  if (ds) ds->Release();
+}
+
+// GTAO at half size -> depth-aware blur x, y -> depth-aware upsample multiplied
+// into the current render target. Expects the depth unbound; restores the
+// render target (the caller restores the rest).
+void Renderer::drawAo(IDirect3DDevice9* dev) {
+  if (!g_cfg.enabled || !g_cfg.aoEnabled || !m_aoPs || !m_aoBlurPs || !m_aoApplyPs || !m_depthTex || !m_vs ||
+      m_aoFrame == g_capture.frameId)
+    return;
+  const WorldCapture& c = g_capture;
+  int order[WorldCapture::kMaxBands];
+  if (surfaceBands(order) == 0) return;
+  const DepthBand& band = c.bands[order[0]];
+  D3DVIEWPORT9 vp = c.viewport;
+  if (!c.haveViewport || vp.Width == 0) vp = {0, 0, m_depthW, m_depthH, 0.f, 1.f};
+
+  UINT w = (m_depthW + 1) / 2, h = (m_depthH + 1) / 2;
+  if (!m_aoTex[0] || w != m_aoW || h != m_aoH) {
+    for (int i = 0; i < 2; ++i) {
+      safeRelease(m_aoSurf[i]);
+      safeRelease(m_aoTex[i]);
+    }
+    for (int i = 0; i < 2; ++i) {
+      if (FAILED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G16R16F, D3DPOOL_DEFAULT, &m_aoTex[i],
+                                    nullptr)) ||
+          FAILED(m_aoTex[i]->GetSurfaceLevel(0, &m_aoSurf[i]))) {
+        WA_LOG("renderer: AO targets %ux%u failed, ambient occlusion off", w, h);
+        for (int k = 0; k < 2; ++k) {
+          safeRelease(m_aoSurf[k]);
+          safeRelease(m_aoTex[k]);
+        }
+        safeRelease(m_aoPs);
+        return;
+      }
+    }
+    m_aoW = w;
+    m_aoH = h;
+    WA_LOG("renderer: AO targets %ux%u", w, h);
+  }
+  m_aoFrame = c.frameId;
+
+  IDirect3DSurface9* rt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+
+  const float radius = g_cfg.aoRadius > 0.1f ? g_cfg.aoRadius : 0.1f;
+  const float fadeEnd = g_cfg.aoDistance > 10.f ? g_cfg.aoDistance : 10.f;
+  const float consts[6][4] = {
+      {band.minZ, band.maxZ, band.proj._33, band.proj._43},
+      {band.proj._11, band.proj._22, band.proj._31, band.proj._32},
+      {float(m_depthW), float(m_depthH), 1.f / float(m_depthW), 1.f / float(m_depthH)},
+      {float(vp.X), float(vp.Y), float(vp.Width), float(vp.Height)},
+      {radius, 0.6f, clampf(g_cfg.aoPower, 0.25f, 4.f), clampf(g_cfg.aoMaxPixels, 16.f, 1024.f)},
+      {fadeEnd * 0.6f, fadeEnd, 0.f, 0.f},
+  };
+  const float tol = clampf(g_cfg.aoBlurDepth, 0.005f, 0.5f);
+
+  dev->SetVertexShader(m_vs);
+  dev->SetFVF(D3DFVF_XYZ);
+  dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+  dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+  dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+  dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+  for (DWORD s = 0; s < 2; ++s) {
+    dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(s, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    dev->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, FALSE);
+  }
+  const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
+  D3DVIEWPORT9 hvp = {0, 0, w, h, 0.f, 1.f};
+  const float halfPixelHalf[4] = {-1.f / float(w), 1.f / float(h), 0.f, 0.f};
+
+  // 1: GTAO
+  dev->SetRenderTarget(0, m_aoSurf[0]);
+  dev->SetViewport(&hvp);
+  dev->SetVertexShaderConstantF(0, halfPixelHalf, 1);
+  dev->SetPixelShader(m_aoPs);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 6);
+  dev->SetTexture(0, m_depthTex);
+  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+
+  // 2, 3: blur x into [1], y back into [0]
+  dev->SetPixelShader(m_aoBlurPs);
+  for (int pass = 0; pass < 2; ++pass) {
+    const float bc[2][4] = {
+        {pass == 0 ? 1.f / float(w) : 0.f, pass == 0 ? 0.f : 1.f / float(h), 1.f / float(w), 1.f / float(h)},
+        {tol, 0.f, 0.f, 0.f},
+    };
+    dev->SetRenderTarget(0, m_aoSurf[pass == 0 ? 1 : 0]);
+    dev->SetPixelShaderConstantF(0, &bc[0][0], 2);
+    dev->SetTexture(0, m_aoTex[pass == 0 ? 0 : 1]);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  }
+
+  // 4: upsample, multiplied into the scene (debug view 7: the AO alone)
+  const bool debug = g_cfg.debugView == 7;
+  dev->SetRenderTarget(0, rt);
+  dev->SetViewport(&vp);
+  const float halfPixel[4] = {-1.f / float(vp.Width), 1.f / float(vp.Height), 0.f, 0.f};
+  dev->SetVertexShaderConstantF(0, halfPixel, 1);
+  const float ac[5][4] = {
+      {consts[0][0], consts[0][1], consts[0][2], consts[0][3]},
+      {0.f, 0.f, 0.f, 0.f},
+      {consts[2][0], consts[2][1], consts[2][2], consts[2][3]},
+      {0.f, 0.f, 0.f, 0.f},
+      {1.f / float(w), 1.f / float(h), debug ? 1.f : clampf(g_cfg.aoStrength, 0.f, 1.f), tol},
+  };
+  dev->SetPixelShader(m_aoApplyPs);
+  dev->SetPixelShaderConstantF(0, &ac[0][0], 5);
+  dev->SetTexture(0, m_depthTex);
+  dev->SetTexture(1, m_aoTex[0]);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN |
+                                                  D3DCOLORWRITEENABLE_BLUE);
+  if (!debug) {
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+    dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
+    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
+  }
+  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  dev->SetTexture(1, nullptr);
+  rt->Release();
+
+  static bool s_logged = false;
+  if (!s_logged) {
+    s_logged = true;
+    WA_LOG("renderer: first AO drawn (%s)", m_mode == 2 ? "swap mode" : "resolve mode");
+  }
+}
+
 void Renderer::drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
                              UINT start, UINT prims) {
   if (!g_cfg.enabled || !g_cfg.waterEnabled || !m_maskPs || m_failed || dev != m_dev) return;
@@ -1458,8 +1636,15 @@ void Renderer::render(IDirect3DDevice9* dev) {
     IDirect3DSurface9* ds = nullptr;
     dev->GetDepthStencilSurface(&ds);
     setDepthStencilRaw(dev, nullptr);
+    // AO normally ran mid-frame before the transparents; a frame without
+    // that moment (no opaque models, resolve mode) gets it here
+    if (m_aoFrame != c.frameId) {
+      drawAo(dev);
+      m_stateBlock->Apply();
+      setDepthStencilRaw(dev, nullptr);
+    }
     drawRays(dev);
-    drawFog(dev);
+    if (g_cfg.debugView != 7) drawFog(dev);
     setDepthStencilRaw(dev, ds);
     if (ds) ds->Release();
   }

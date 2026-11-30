@@ -25,6 +25,10 @@ class Renderer {
   // the complement of our unit shadows' fade there.
   float blobKeep(const float center[3]) const;
 
+  // The opaque world is complete (mid-frame): ambient occlusion now, so the
+  // transparents drawn after it are not darkened.
+  void onOpaqueDone(IDirect3DDevice9* dev);
+
   // A water surface was just drawn: draw it again into the water mask.
   void drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
                      UINT prims);
@@ -45,6 +49,7 @@ class Renderer {
   int surfaceBands(int order[]) const;
   bool sunOnScreen(float uv[2], float& fade) const;
   void drawRays(IDirect3DDevice9* dev);
+  void drawAo(IDirect3DDevice9* dev);
   bool computeCamera();
   void updateFrameState(float dt);
   void timingBegin(IDirect3DDevice9* dev);
@@ -62,6 +67,9 @@ class Renderer {
   IDirect3DPixelShader9* m_maskPs = nullptr;
   IDirect3DPixelShader9* m_copyPs = nullptr;
   IDirect3DPixelShader9* m_shadowPs = nullptr;
+  IDirect3DPixelShader9* m_aoPs = nullptr;
+  IDirect3DPixelShader9* m_aoBlurPs = nullptr;
+  IDirect3DPixelShader9* m_aoApplyPs = nullptr;
   IDirect3DVolumeTexture9* m_noiseTex = nullptr;  // managed pool: survives Reset
   IDirect3DTexture9* m_waterNormals = nullptr;    // managed, mipmapped
   float m_noiseOffset[3] = {0, 0, 0};             // wind drift, in noise texture units
@@ -103,6 +111,10 @@ class Renderer {
   IDirect3DTexture9* m_bedTex = nullptr;    // R32F depth before the water (river / lake bed)
   IDirect3DSurface9* m_bedSurf = nullptr;
   unsigned m_bedFrame = ~0u;
+  IDirect3DTexture9* m_aoTex[2] = {};      // half-size AO (r) + view depth (g), ping-pong
+  IDirect3DSurface9* m_aoSurf[2] = {};
+  UINT m_aoW = 0, m_aoH = 0;
+  unsigned m_aoFrame = ~0u;                // frame the AO was applied in
   IDirect3DTexture9* m_raysTex = nullptr;  // quarter-size god rays
   IDirect3DSurface9* m_raysSurf = nullptr;
   UINT m_raysW = 0, m_raysH = 0;

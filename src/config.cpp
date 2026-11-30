@@ -90,6 +90,14 @@ static const Entry kEntries[] = {
   E("shadow", "reach", Float, shadowReach, "yards (in height) a unit's shadow falls below it; keeps a unit on a roof or bridge from also shadowing the ground under it"),
   E("shadow", "source", Int, shadowSource, "0 = the game's light direction (matches the lighting), 1 = the sun / moon drawn in the sky"),
 
+  E("ao", "enabled", Bool, aoEnabled, "ambient occlusion (GTAO): contact darkening in corners, under eaves, around feet"),
+  E("ao", "strength", Float, aoStrength, "0..1: how much the occlusion darkens the scene"),
+  E("ao", "radius", Float, aoRadius, "yards around a point within which surfaces occlude it"),
+  E("ao", "power", Float, aoPower, "contrast of the occlusion (1 = physical, higher = darker creases)"),
+  E("ao", "distance", Float, aoDistance, "view distance in yards where the AO has faded out"),
+  E("ao", "maxPixels", Float, aoMaxPixels, "cap on the screen radius in pixels close to the camera (cost)"),
+  E("ao", "blurDepth", Float, aoBlurDepth, "depth tolerance of the blur and upsampling, as a fraction of the depth"),
+
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
   E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),
@@ -101,7 +109,7 @@ static const Entry kEntries[] = {
   E("sun", "elevation", Float, sunElevation, "degrees, for source = 1"),
   E("sun", "smooth", Float, sunSmooth, "seconds the sun direction takes to follow a change"),
 
-  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow, 5 god rays (with the sun marked), 6 water reflection (red = no hit)"),
+  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow, 5 god rays (with the sun marked), 6 water reflection (red = no hit), 7 ambient occlusion only"),
   E("debug", "timing", Bool, timing, "1 = log the GPU time of the passes every 10 seconds"),
 };
 #undef E

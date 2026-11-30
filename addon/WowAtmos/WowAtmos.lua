@@ -89,6 +89,19 @@ local GROUPS = {
     },
   },
   {
+    name = "Ambient occlusion",
+    desc = "GTAO: soft contact darkening in corners, under eaves, between rocks and around feet. Debug view 7 shows it alone.",
+    checks = { { "ao.enabled", "Enabled" } },
+    sliders = {
+      { "ao.strength",   "Strength",               0,     1,     0.05 },
+      { "ao.radius",     "Radius (yards)",         0.25,  6,     0.25 },
+      { "ao.power",      "Contrast",               0.5,   3,     0.1 },
+      { "ao.distance",   "Fade distance (yards)",  30,    400,   10 },
+      { "ao.maxPixels",  "Max screen radius (px)", 50,    600,   10 },
+      { "ao.blurDepth",  "Blur depth tolerance",   0.01,  0.2,   0.005 },
+    },
+  },
+  {
     name = "Water",
     desc = "Reflections, ripples and depth tint on water surfaces.",
     checks = { { "water.enabled", "Enabled" } },

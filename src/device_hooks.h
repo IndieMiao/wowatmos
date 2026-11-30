@@ -116,6 +116,10 @@ void setCasterCallback(CasterCallback cb);
 // its centre relative to the camera (world axes). Returns how much of it to
 // keep: 1 = as the game draws it, 0 = not at all.
 using BlobCallback = float (*)(const float center[3]);
+// The opaque world is complete (the first blended draw after the opaque
+// models): a pass that must not darken transparents (AO) runs now.
+using OpaqueDoneCallback = void (*)(IDirect3DDevice9* dev);
+void setOpaqueDoneCallback(OpaqueDoneCallback cb);
 void setBlobCallback(BlobCallback cb);
 
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);

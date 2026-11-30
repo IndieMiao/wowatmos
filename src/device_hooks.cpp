@@ -61,6 +61,11 @@ SetVertexShaderFn oSetVertexShader = nullptr;
 IDirect3DVertexShader9* g_curVS = nullptr;
 CasterCallback g_casterCb = nullptr;
 BlobCallback g_blobCb = nullptr;
+OpaqueDoneCallback g_opaqueDoneCb = nullptr;
+bool g_opaqueModelSeen = false;  // an opaque skinned model was drawn this frame
+bool g_opaqueDone = false;       // the callback ran this frame
+void maybeOpaqueDone(IDirect3DDevice9* dev);
+
 D3DMATRIX g_lastCameraView{};  // last non-billboard, non-identity VIEW set (the camera rotation)
 bool g_haveCameraView = false;
 
@@ -432,8 +437,23 @@ HRESULT STDMETHODCALLTYPE hkSetVertexShader(IDirect3DDevice9* self, IDirect3DVer
 
 HRESULT STDMETHODCALLTYPE hkDrawPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT start, UINT prims) {
   if (g_inWorld && !g_internal) noteWorldDraw();
+  maybeOpaqueDone(self);
   if (g_logActive && !g_internal) logDraw(self, "DP", t, prims, 0);
   return oDrawPrimitive(self, t, start, prims);
+}
+
+// Frame logs: terrain, buildings, the game's blob shadows, then all opaque
+// models; particles, transparent model parts and water come after. The first
+// blended world draw after an opaque model marks the end of the opaque world.
+void maybeOpaqueDone(IDirect3DDevice9* dev) {
+  if (g_opaqueDone || !g_opaqueModelSeen || !g_alphaBlend || !g_inWorld || g_internal || !g_opaqueDoneCb ||
+      g_curViewport.MaxZ >= 0.97f)
+    return;
+  g_opaqueDone = true;
+  if (g_logActive) WA_LOG("opaque world done: running the AO pass");
+  g_internal = true;
+  g_opaqueDoneCb(dev);
+  g_internal = false;
 }
 
 // ---- the game's round blob shadows
@@ -512,6 +532,8 @@ HRESULT drawBlobFaded(IDirect3DDevice9* dev, float keep, D3DPRIMITIVETYPE t, INT
 
 HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, INT base, UINT minIdx,
                                                  UINT nv, UINT start, UINT prims) {
+  if (g_inWorld && !g_internal && g_curVS && g_zWrite && !g_alphaBlend && g_curViewport.MaxZ < 0.97f)
+    g_opaqueModelSeen = true;
   if (g_inWorld && !g_internal && g_alphaBlend && !g_zWrite && !g_curVS && g_cfg.enabled && g_cfg.shadowEnabled &&
       g_cfg.shadowBlobFade && g_curViewport.MaxZ < 0.97f) {
     float keep = blobKeep(self);
@@ -522,6 +544,7 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
       return drawBlobFaded(self, keep, t, base, minIdx, nv, start, prims);
     }
   }
+  maybeOpaqueDone(self);
   if (g_inWorld && !g_internal) {
     noteWorldDraw();
     // Water surfaces (one 9x9 = 81-vertex grid per map chunk, alpha blended,
@@ -570,6 +593,7 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
 HRESULT STDMETHODCALLTYPE hkDrawPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT prims, const void* data,
                                             UINT stride) {
   if (g_inWorld && !g_internal) noteWorldDraw();
+  maybeOpaqueDone(self);
   if (g_logActive && !g_internal) logDraw(self, "DPUP", t, prims, 0);
   return oDrawPrimitiveUP(self, t, prims, data, stride);
 }
@@ -578,6 +602,7 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitiveUP(IDirect3DDevice9* self, D3DPR
                                                    UINT prims, const void* idx, D3DFORMAT fmt, const void* data,
                                                    UINT stride) {
   if (g_inWorld && !g_internal) noteWorldDraw();
+  maybeOpaqueDone(self);
   if (g_logActive && !g_internal) logDraw(self, "DIPUP", t, prims, nv);
   return oDrawIndexedPrimitiveUP(self, t, minIdx, nv, prims, idx, fmt, data, stride);
 }
@@ -648,12 +673,14 @@ bool frameLogActiveNow() { return g_logActive; }
 void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
 void setCasterCallback(CasterCallback cb) { g_casterCb = cb; }
 void setBlobCallback(BlobCallback cb) { g_blobCb = cb; }
+void setOpaqueDoneCallback(OpaqueDoneCallback cb) { g_opaqueDoneCb = cb; }
 void setBeforeWaterCallback(BeforeWaterCallback cb) { g_beforeWaterCb = cb; }
 
 void worldBegin() {
   g_capture.beginFrame();
   ++g_capture.frameId;
   g_bedDone = false;
+  g_opaqueModelSeen = g_opaqueDone = false;
   g_loggedThisFrame = false;
   g_fogTallyN = 0;
   g_waterDraws = 0;
