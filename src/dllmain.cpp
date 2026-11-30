@@ -125,8 +125,8 @@ void __fastcall hkReleaseD3dResources(void* self, void* /*edx*/, int flag) {
 void onReset(IDirect3DDevice9* dev, bool after, HRESULT hr) { wa::g_renderer.onReset(dev, after, hr); }
 void onBeforeWater(IDirect3DDevice9* dev) { wa::g_renderer.captureBed(dev); }
 void onCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start, UINT prims,
-              const float root[3], int rootState, const D3DMATRIX& view, const float proj[4][4]) {
-  wa::g_renderer.drawCaster(dev, t, base, minIdx, nv, start, prims, root, rootState, view, proj);
+              const float root[3], int rootState, int bones, const D3DMATRIX& view, const float proj[4][4]) {
+  wa::g_renderer.drawCaster(dev, t, base, minIdx, nv, start, prims, root, rootState, bones, view, proj);
 }
 void onWater(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start, UINT prims) {
   wa::g_renderer.drawWaterMask(dev, t, base, minIdx, nv, start, prims);

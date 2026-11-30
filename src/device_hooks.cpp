@@ -69,6 +69,7 @@ float g_vsConst[kVsMirror][4] = {};
 int g_vsDrawsLogged = 0;
 bool g_rootWritten = false;   // c31..c33 written since the last model draw
 bool g_objectWritten = false; // per-object constants below c31 written since the last model draw
+int g_rootBones = 0;          // bones in the upload that held the root (c31 + 3 per bone)
 DrawPrimitiveFn oDrawPrimitive = nullptr;
 DrawIndexedPrimitiveFn oDrawIndexedPrimitive = nullptr;
 DrawPrimitiveUPFn oDrawPrimitiveUP = nullptr;
@@ -411,7 +412,10 @@ HRESULT STDMETHODCALLTYPE hkSetVSConstF(IDirect3DDevice9* self, UINT start, cons
     //   c17..c30 / c17..c39+   : the next batch (material) of the same model;
     //                            the bones in c31+ stay valid
     // so only uploads touching c6..c16 without the root mean "new object".
-    if (start <= 31 && start + count > 31) g_rootWritten = true;
+    if (start <= 31 && start + count > 31) {
+      g_rootWritten = true;
+      g_rootBones = int(start + count - 31) / 3;
+    }
     else if (start < 17 && start + count > 6) g_objectWritten = true;
     for (UINT r = 0; r < count && start + r < UINT(kVsMirror); ++r)
       for (int k = 0; k < 4; ++k) g_vsConst[start + r][k] = data[r * 4 + k];
@@ -470,7 +474,7 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
     const float root[3] = {g_vsConst[31][3], g_vsConst[32][3], g_vsConst[33][3]};
     int rootState = g_rootWritten ? 1 : (g_objectWritten ? 2 : 0);
     g_internal = true;
-    g_casterCb(self, t, base, minIdx, nv, start, prims, root, rootState, g_lastCameraView,
+    g_casterCb(self, t, base, minIdx, nv, start, prims, root, rootState, g_rootBones, g_lastCameraView,
                reinterpret_cast<const float(*)[4]>(&g_vsConst[2][0]));
     g_internal = false;
   }

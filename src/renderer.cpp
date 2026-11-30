@@ -841,12 +841,12 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
 }
 
 void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                          UINT prims, const float root[3], int rootState, const D3DMATRIX& camView,
+                          UINT prims, const float root[3], int rootState, int bones, const D3DMATRIX& camView,
                           const float gameProj[4][4]) {
   if (m_shadowPrepFrame != g_capture.frameId) {
     m_shadowPrepFrame = g_capture.frameId;
     m_shadowFrameOk = prepareShadowFrame(dev, camView);
-    m_lastCasterWasUnit = false;
+    m_lastCasterWasUnit = m_ownerWasUnit = false;
   }
   g_logCasters = frameLogActiveNow();
   if (!m_shadowFrameOk) return;
@@ -855,7 +855,7 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   // tight sideways (a fence or crate next to you must not count), loose upward
   // (a rider sits a few yards above the mount's position).
   if (rootState == 2) {  // a new object without its root bone: can't tell, leave it out
-    m_lastCasterWasUnit = false;
+    m_lastCasterWasUnit = m_ownerWasUnit = false;
     return;
   }
   if (rootState == 0) {  // next part of the same model
@@ -865,9 +865,16 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   float w[3];
   for (int k = 0; k < 3; ++k)
     w[k] = m_shadowCam[k] + V.m[k][0] * root[0] + V.m[k][1] * root[1] + V.m[k][2] * root[2];
+  // Characters and creatures upload a whole skeleton (frame logs: 26..44
+  // bones); doodads (fences, barrels, mailboxes) and attachments (weapons,
+  // shoulders, helmets) are rigid, 1..4 bones. A rigid piece only counts when
+  // it follows a unit's body directly (attachments are drawn right after their
+  // owner) and sits on that unit; otherwise a fence or barrel next to someone
+  // would cast only while a unit stands close to it.
+  const bool body = rootState == 0 || bones >= 8;
   bool unit = rootState == 0;  // inherited "unit"
   float bestH = 1e9f, bestV = 0.f;
-  for (int i = 0; i < m_unitN && !unit; ++i) {
+  for (int i = 0; i < m_unitN && !unit && (body || m_ownerWasUnit); ++i) {
     float dx = w[0] - m_unitPos[i][0], dy = w[1] - m_unitPos[i][1], dz = w[2] - m_unitPos[i][2];
     float h = std::sqrt(dx * dx + dy * dy);
     float r = m_unitRadius[i];
@@ -878,10 +885,13 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     }
   }
   if (g_logCasters) {
-    WA_LOG("caster: root at (%.2f %.2f %.2f) %s, nearest unit %.2f yd sideways, %.2f yd up -> %s", w[0], w[1], w[2],
-           rootState == 1 ? "fresh" : "inherited", bestH, bestV, unit ? "unit" : "scenery");
+    WA_LOG("caster: root at (%.2f %.2f %.2f) %s, %d bones (%s), nearest unit %.2f yd sideways, %.2f yd up -> %s",
+           w[0], w[1], w[2], rootState == 1 ? "fresh" : "inherited", bones,
+           body ? "body" : (m_ownerWasUnit ? "after a unit" : "rigid, alone"), bestH, bestV, unit ? "unit" : "scenery");
   }
   m_lastCasterWasUnit = unit;
+  if (rootState == 1 && bones >= 8) m_ownerWasUnit = unit;
+  else if (!unit) m_ownerWasUnit = false;
   if (!unit) return;
 
   IDirect3DSurface9* rt = nullptr;

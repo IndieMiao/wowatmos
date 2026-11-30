@@ -106,8 +106,9 @@ void setBeforeWaterCallback(BeforeWaterCallback cb);
 // model, next part (nothing, or only the batch constants c17..c30, changed),
 // 2 = per-object constants c6..c16 changed but not the root: a new object whose
 // root bone we can't see (the mirror holds the previous model's).
+// bones: number of bones in the last upload that held the root.
 using CasterCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
-                                UINT start, UINT prims, const float rootBone[3], int rootState,
+                                UINT start, UINT prims, const float rootBone[3], int rootState, int bones,
                                 const D3DMATRIX& cameraView, const float gameProj[4][4]);
 void setCasterCallback(CasterCallback cb);
 
