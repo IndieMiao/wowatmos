@@ -38,6 +38,7 @@ add_shader(fog_ps ps_3_0)
 add_shader(rays_ps ps_3_0)
 add_shader(water_ps ps_3_0)
 add_shader(mask_ps ps_2_0)
+add_shader(depthcopy_ps ps_3_0)
 
 # ---------------------------------------------------------------- minhook
 add_library(minhook STATIC

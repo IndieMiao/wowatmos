@@ -89,6 +89,10 @@ void armFrameLog();
 using WaterCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
                                UINT start, UINT prims);
 void setWaterCallback(WaterCallback cb);
+// Called once per frame right before the first water surface is drawn (the
+// depth buffer then still holds the river / lake bed).
+using BeforeWaterCallback = void (*)(IDirect3DDevice9* dev);
+void setBeforeWaterCallback(BeforeWaterCallback cb);
 
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);
 void setResetCallback(ResetCallback cb);

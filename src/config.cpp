@@ -71,6 +71,9 @@ static const Entry kEntries[] = {
   E("water", "rippleSize", Float, waterRippleSize, "yards"),
   E("water", "rippleSpeed", Float, waterRippleSpeed, "how fast the ripples change"),
   E("water", "ssrDistance", Float, waterSsrDistance, "yards a reflected ray travels"),
+  E("water", "highlightRipple", Float, waterHighlightRipple, "0..1: how much the ripples spread the sun highlight; smaller = narrower sun path"),
+  E("water", "depthDensity", Float, waterDepthDensity, "per yard of water depth: deep water turns to deepColor, shallow stays clear (0 = off)"),
+  E("water", "deepColor", Hex, waterDeepColor, "0xRRGGBB colour of deep water"),
 
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),

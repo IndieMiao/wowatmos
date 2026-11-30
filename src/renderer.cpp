@@ -14,6 +14,7 @@
 #include "rays_ps.h"
 #include "water_ps.h"
 #include "mask_ps.h"
+#include "depthcopy_ps.h"
 #include "game.h"
 #include "log.h"
 #include "noise.h"
@@ -123,6 +124,9 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_raysPs = nullptr;
     m_waterPs = nullptr;
     m_maskPs = nullptr;
+    m_copyPs = nullptr;
+    m_bedTex = nullptr;
+    m_bedSurf = nullptr;
     m_maskTex = nullptr;
     m_maskSurf = nullptr;
     m_sceneTex = nullptr;
@@ -155,10 +159,12 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
   hr = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_rays_ps), &m_raysPs);
   if (FAILED(hr)) WA_LOG("renderer: CreatePixelShader(rays) failed %08lX, god rays off", hr);
   if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_water_ps), &m_waterPs)) ||
-      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_mask_ps), &m_maskPs))) {
+      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_mask_ps), &m_maskPs)) ||
+      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_depthcopy_ps), &m_copyPs))) {
     WA_LOG("renderer: water shaders failed, water effects off");
     safeRelease(m_waterPs);
     safeRelease(m_maskPs);
+    safeRelease(m_copyPs);
   }
 
   // 64^3 tileable value noise for the fog patches (L8, managed: survives Reset)
@@ -289,6 +295,9 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
 }
 
 void Renderer::releaseDefaultPool() {
+  safeRelease(m_bedSurf);
+  safeRelease(m_bedTex);
+  m_bedFrame = ~0u;
   safeRelease(m_maskSurf);
   safeRelease(m_maskTex);
   safeRelease(m_sceneSurf);
@@ -333,6 +342,7 @@ void Renderer::releaseAll() {
   safeRelease(m_raysPs);
   safeRelease(m_waterPs);
   safeRelease(m_maskPs);
+  safeRelease(m_copyPs);
   safeRelease(m_noiseTex);
   safeRelease(m_waterNormals);
   m_dev = nullptr;
@@ -631,6 +641,58 @@ bool Renderer::sunOnScreen(float uv[2], float& fade) const {
   float off = std::fabs(nx) > std::fabs(ny) ? std::fabs(nx) : std::fabs(ny);
   fade = clampf(1.f - (off - 1.f) / 0.6f, 0.f, 1.f) * smoothstepf(-0.02f, 0.08f, m_sunDir[2]);
   return fade > 0.f;
+}
+
+void Renderer::captureBed(IDirect3DDevice9* dev) {
+  // needs the swap mode (our INTZ is the depth buffer) and last frame's setup
+  if (!g_cfg.enabled || !g_cfg.waterEnabled || g_cfg.waterDepthDensity <= 0.f || !m_copyPs || !m_vs ||
+      m_mode != 2 || !m_depthTex || !m_stateBlock || dev != m_dev || m_failed)
+    return;
+  if (!m_bedTex) {
+    if (FAILED(dev->CreateTexture(m_depthW, m_depthH, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT,
+                                  &m_bedTex, nullptr)) ||
+        FAILED(m_bedTex->GetSurfaceLevel(0, &m_bedSurf))) {
+      WA_LOG("renderer: bed depth target failed, water depth tint off");
+      safeRelease(m_bedTex);
+      return;
+    }
+  }
+  IDirect3DSurface9* rt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+
+  m_stateBlock->Capture();
+  setDepthStencilRaw(dev, nullptr);  // we sample it
+  dev->SetRenderTarget(0, m_bedSurf);
+  D3DVIEWPORT9 vp = {0, 0, m_depthW, m_depthH, 0.f, 1.f};
+  dev->SetViewport(&vp);
+  const float halfPixel[4] = {-1.f / float(m_depthW), 1.f / float(m_depthH), 0.f, 0.f};
+  const float copyC[4] = {1.f / float(m_depthW), 1.f / float(m_depthH), 0.f, 0.f};
+  dev->SetVertexShader(m_vs);
+  dev->SetPixelShader(m_copyPs);
+  dev->SetVertexShaderConstantF(0, halfPixel, 1);
+  dev->SetPixelShaderConstantF(0, copyC, 1);
+  dev->SetFVF(D3DFVF_XYZ);
+  dev->SetTexture(0, m_depthTex);
+  dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+  dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+  dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+  dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+  const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
+  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  dev->SetRenderTarget(0, rt);
+  setDepthStencilRaw(dev, m_depthSurf);
+  m_stateBlock->Apply();
+  rt->Release();
+  m_bedFrame = g_capture.frameId;
 }
 
 void Renderer::drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
@@ -937,14 +999,24 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
     // two normal map layers scrolling in different directions (texture units, wrapped)
     double s = m_time * g_cfg.waterRippleSpeed;
     auto wrap = [](double v) { return float(v - std::floor(v)); };
-    const float wc[3][4] = {
+    D3DCOLOR deep = g_cfg.waterDeepColor;
+    const bool haveBed = m_bedFrame == g_capture.frameId && m_bedTex && g_cfg.waterDepthDensity > 0.f;
+    const float wc[4][4] = {
         {g_cfg.waterHighlight * m_outdoor, g_cfg.waterShininess > 1.f ? g_cfg.waterShininess : 1.f,
          clampf(g_cfg.waterReflection, 0.f, 1.f), g_cfg.waterRipple},
-        {1.f / ((g_cfg.waterRippleSize > 0.1f ? g_cfg.waterRippleSize : 0.1f) * 8.f), 0.f, g_cfg.waterSsrDistance,
-         0.f},
+        {1.f / ((g_cfg.waterRippleSize > 0.1f ? g_cfg.waterRippleSize : 0.1f) * 8.f),
+         clampf(g_cfg.waterHighlightRipple, 0.f, 1.f), g_cfg.waterSsrDistance, g_cfg.waterDepthDensity},
         {wrap(s * 0.061), wrap(s * 0.033), wrap(-s * 0.047), wrap(s * 0.071)},
+        {float((deep >> 16) & 0xFF) / 255.f, float((deep >> 8) & 0xFF) / 255.f, float(deep & 0xFF) / 255.f,
+         haveBed ? 1.f : 0.f},
     };
-    dev->SetPixelShaderConstantF(24, &wc[0][0], 3);
+    dev->SetPixelShaderConstantF(24, &wc[0][0], 4);
+    dev->SetTexture(6, haveBed ? m_bedTex : nullptr);
+    dev->SetSamplerState(6, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(6, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(6, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    dev->SetSamplerState(6, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(6, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
     dev->SetTexture(5, m_waterNormals);
     dev->SetSamplerState(5, D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
     dev->SetSamplerState(5, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);

@@ -12,6 +12,9 @@ class Renderer {
   // Called once per frame right after RenderWorld returned.
   void render(IDirect3DDevice9* dev);
 
+  // The first water surface of the frame is about to be drawn: keep the bed depth.
+  void captureBed(IDirect3DDevice9* dev);
+
   // A water surface was just drawn: draw it again into the water mask.
   void drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
                      UINT prims);
@@ -46,6 +49,7 @@ class Renderer {
   IDirect3DPixelShader9* m_raysPs = nullptr;
   IDirect3DPixelShader9* m_waterPs = nullptr;
   IDirect3DPixelShader9* m_maskPs = nullptr;
+  IDirect3DPixelShader9* m_copyPs = nullptr;
   IDirect3DVolumeTexture9* m_noiseTex = nullptr;  // managed pool: survives Reset
   IDirect3DTexture9* m_waterNormals = nullptr;    // managed, mipmapped
   float m_noiseOffset[3] = {0, 0, 0};             // wind drift, in noise texture units
@@ -64,6 +68,9 @@ class Renderer {
   IDirect3DSurface9* m_sceneSurf = nullptr;
   UINT m_maskW = 0, m_maskH = 0;
   unsigned m_maskFrame = ~0u;               // frame the mask was cleared / drawn in
+  IDirect3DTexture9* m_bedTex = nullptr;    // R32F depth before the water (river / lake bed)
+  IDirect3DSurface9* m_bedSurf = nullptr;
+  unsigned m_bedFrame = ~0u;
   IDirect3DTexture9* m_raysTex = nullptr;  // quarter-size god rays
   IDirect3DSurface9* m_raysSurf = nullptr;
   UINT m_raysW = 0, m_raysH = 0;
