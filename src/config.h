@@ -98,6 +98,12 @@ struct Config {
   float aoMaxPixels = 300.f;    // cap on the screen radius (full-size pixels) close to the camera
   float aoBlurDepth = 0.05f;    // blur / upsample depth tolerance, as a fraction of the depth
 
+  // [gi] cheap global illumination on top of the AO
+  bool giMultiBounce = true;    // A: bright surfaces lose less light in creases, occlusion takes their colour
+  float giAmbient = 0.6f;       // B: strength of the hemisphere ambient (sky above, sunlit ground bounce below)
+  float giSky = 1.3f;           // sky light = the game's ambient colour times this
+  float giGroundAlbedo = 0.3f;  // ground bounce = sunlight x sun height x this (+ a little ambient)
+
   // [rays] screen-space god rays from the sun
   bool raysEnabled = true;
   float raysIntensity = 0.6f;  // brightness of the shafts

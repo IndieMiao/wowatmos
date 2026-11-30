@@ -104,6 +104,11 @@ static const Entry kEntries[] = {
   E("ao", "maxPixels", Float, aoMaxPixels, "cap on the screen radius in pixels close to the camera (cost)"),
   E("ao", "blurDepth", Float, aoBlurDepth, "depth tolerance of the blur and upsampling, as a fraction of the depth"),
 
+  E("gi", "multiBounce", Bool, giMultiBounce, "multi-bounce AO: bright surfaces lose less light in creases and the occlusion takes their colour"),
+  E("gi", "ambient", Float, giAmbient, "0..2: hemisphere ambient from the AO's open direction - sky light on open, up-facing surfaces, warm ground bounce under overhangs (0 = off)"),
+  E("gi", "sky", Float, giSky, "sky light = the game's ambient colour times this"),
+  E("gi", "groundAlbedo", Float, giGroundAlbedo, "brightness of the ground the sun bounces from (warm light from below)"),
+
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
   E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),
@@ -115,7 +120,7 @@ static const Entry kEntries[] = {
   E("sun", "elevation", Float, sunElevation, "degrees, for source = 1"),
   E("sun", "smooth", Float, sunSmooth, "seconds the sun direction takes to follow a change"),
 
-  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow, 5 god rays (with the sun marked), 6 water reflection (red = no hit), 7 ambient occlusion only"),
+  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow, 5 god rays (with the sun marked), 6 water reflection (red = no hit), 7 ambient occlusion only, 8 GI gain (grey = none, lighter = added light)"),
   E("debug", "timing", Bool, timing, "1 = log the GPU time of the passes every 10 seconds"),
 };
 #undef E

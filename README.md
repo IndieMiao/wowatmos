@@ -25,6 +25,9 @@ Original design: `docs/superpowers/specs/2026-11-29-wowatmos-design.md`.
   ground below. The game's round blob shadows fade out where these are drawn and stay beyond their range.
 - **Ambient occlusion (GTAO)**: ground-truth AO at half resolution, depth-aware blur and upsampling, applied
   right after the opaque world so particles, spell effects and water are not darkened.
+- **Cheap global illumination** on top of the AO: multi-bounce occlusion (creases keep the surface colour) and
+  a hemisphere ambient from the AO's open direction (sky light on open surfaces, warm bounce from the sunlit
+  ground underneath), coloured by the game's own ambient and sun light.
 - **Indoors**: no sky in the frame means indoors; the effects fade out there.
 
 GPU cost at 3440x1440 on an RTX 4070 Ti: roughly 0.4-0.9 ms for fog, rays, water and shadows. Every 10 seconds
@@ -52,7 +55,7 @@ The DLL can only be replaced while WoW is closed. Addon-only changes can be copi
 |---|---|
 | F11 | reload wowatmos.ini |
 | Ctrl+F11 | all effects on/off |
-| Shift+F11 | next debug view: 0 off, 1 depth, 2 world grid, 3 fog opacity, 4 sun glow, 5 god rays, 6 water reflection, 7 ambient occlusion |
+| Shift+F11 | next debug view: 0 off, 1 depth, 2 world grid, 3 fog opacity, 4 sun glow, 5 god rays, 6 water reflection, 7 ambient occlusion, 8 GI gain |
 | Ctrl+F12 | frame log: every draw of the next frame with its state, matrices, units and shadow-caster decisions, to wowatmos.log |
 | /watmos (or /wowatmos) | settings window: one page per feature, sliders apply at once, Save writes the ini |
 

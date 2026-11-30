@@ -1,7 +1,8 @@
 // Ground-truth ambient occlusion (Jimenez et al. 2016, "Practical Realtime
 // Strategies for Accurate Indirect Occlusion"; integration as in Intel's
 // XeGTAO), at half resolution from the full-size depth buffer.
-// Output: r = visibility (1 = open), g = view depth (for the bilateral passes).
+// Output: r = visibility (1 = open), g = view depth (for the bilateral passes),
+// b = how much the bent normal (the open direction) faces up, 0..1 (0.5 = sideways).
 
 float4 c_band0 : register(c0);   // main world band: viewport MinZ, MaxZ, proj _33, _43
 float4 c_band1 : register(c1);   // proj _11, _22, _31, _32
@@ -9,6 +10,7 @@ float4 c_depth : register(c2);   // full depth size w, h, 1/w, 1/h
 float4 c_vp : register(c3);      // world viewport x, y, w, h (full-size pixels)
 float4 c_ao0 : register(c4);     // radius (yards), falloff fraction, final power, max radius (full px)
 float4 c_ao1 : register(c5);     // fade start, fade end (view depth, yards), 0, 0
+float4 c_up : register(c6);      // world up in view space
 
 sampler2D s_depth : register(s0);  // INTZ, point
 
@@ -37,10 +39,8 @@ float fastAcos(float x) {
 float4 main(float2 vpos : VPOS) : COLOR0 {
   float2 pix = vpos * 2.0;  // the full-size pixel this half-size pixel stands for
   float4 P4 = viewAt(pix);
-  if (P4.w < 0.5) return float4(1, 0, 0, 1);
+  if (P4.w < 0.5) return float4(1, 0, 1, 1);
   float3 P = P4.xyz;
-  float fade = saturate((c_ao1.y - P.z) / max(c_ao1.y - c_ao1.x, 1.0));
-  if (fade <= 0.0) return float4(1, P.z, 0, 1);
 
   // normal from the neighbours, taking the closer side on each axis (edges)
   float3 l = viewAt(pix - float2(1, 0)).xyz, r = viewAt(pix + float2(1, 0)).xyz;
@@ -50,12 +50,15 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float3 N = normalize(cross(dx, dy));
   float3 V = normalize(-P);
   if (dot(N, V) < 0.0) N = -N;
+  float nUp = saturate(dot(N, c_up.xyz) * 0.5 + 0.5);
+  float fade = saturate((c_ao1.y - P.z) / max(c_ao1.y - c_ao1.x, 1.0));
+  if (fade <= 0.0) return float4(1, P.z, nUp, 1);
 
   // radius on screen (full-size pixels)
   float radius = c_ao0.x;
   float radiusPx = radius * c_band1.x / P.z * 0.5 * c_vp.z;
   radiusPx = min(radiusPx, c_ao0.w);
-  if (radiusPx < 2.0) return float4(1, P.z, 0, 1);
+  if (radiusPx < 2.0) return float4(1, P.z, nUp, 1);
 
   float falloffRange = c_ao0.y * radius;
   float falloffMul = -1.0 / falloffRange;
@@ -68,6 +71,7 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float ign = frac(52.9829189 * frac(dot(vpos, float2(0.06711056, 0.00583715))));
 
   float visibility = 0.0;
+  float3 bent = 0.0;
   [unroll] for (int s = 0; s < kSlices; ++s) {
     float phi = (float(s) + bayer) * (kPi / kSlices);
     float cphi = cos(phi), sphi = sin(phi);
@@ -106,9 +110,13 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
     float iarc0 = (cosN + 2.0 * h0 * sinN - cos(2.0 * h0 - n)) * 0.25;
     float iarc1 = (cosN + 2.0 * h1 * sinN - cos(2.0 * h1 - n)) * 0.25;
     visibility += projNLen * (iarc0 + iarc1);
+    // bent normal: the middle of the open arc in this slice
+    float b = 0.5 * (h0 + h1);
+    bent += projNLen * (V * cos(b) + normalize(orthoDir) * sin(b));
   }
   visibility = saturate(visibility / kSlices);
   visibility = pow(visibility, c_ao0.z);
   visibility = lerp(1.0, visibility, fade);
-  return float4(visibility, P.z, 0, 1);
+  float3 bn = normalize(lerp(N, normalize(bent + N * 1e-3), fade));
+  return float4(visibility, P.z, saturate(dot(bn, c_up.xyz) * 0.5 + 0.5), 1);
 }

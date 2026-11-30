@@ -133,6 +133,8 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_aoPs = m_aoBlurPs = m_aoApplyPs = nullptr;
     m_aoTex[0] = m_aoTex[1] = nullptr;
     m_aoSurf[0] = m_aoSurf[1] = nullptr;
+    m_aoSceneTex = nullptr;
+    m_aoSceneSurf = nullptr;
     m_shadowTex = nullptr;
     m_shadowDS = nullptr;
     m_shadowRT = nullptr;
@@ -314,6 +316,9 @@ void Renderer::releaseDefaultPool() {
   }
   m_aoW = m_aoH = 0;
   m_aoFrame = ~0u;
+  safeRelease(m_aoSceneSurf);
+  safeRelease(m_aoSceneTex);
+  m_aoSceneW = m_aoSceneH = 0;
   safeRelease(m_shadowRT);
   safeRelease(m_shadowDS);
   safeRelease(m_shadowTex);
@@ -1085,7 +1090,7 @@ void Renderer::drawAo(IDirect3DDevice9* dev) {
       safeRelease(m_aoTex[i]);
     }
     for (int i = 0; i < 2; ++i) {
-      if (FAILED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G16R16F, D3DPOOL_DEFAULT, &m_aoTex[i],
+      if (FAILED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, &m_aoTex[i],
                                     nullptr)) ||
           FAILED(m_aoTex[i]->GetSurfaceLevel(0, &m_aoSurf[i]))) {
         WA_LOG("renderer: AO targets %ux%u failed, ambient occlusion off", w, h);
@@ -1108,13 +1113,14 @@ void Renderer::drawAo(IDirect3DDevice9* dev) {
 
   const float radius = g_cfg.aoRadius > 0.1f ? g_cfg.aoRadius : 0.1f;
   const float fadeEnd = g_cfg.aoDistance > 10.f ? g_cfg.aoDistance : 10.f;
-  const float consts[6][4] = {
+  const float consts[7][4] = {
       {band.minZ, band.maxZ, band.proj._33, band.proj._43},
       {band.proj._11, band.proj._22, band.proj._31, band.proj._32},
       {float(m_depthW), float(m_depthH), 1.f / float(m_depthW), 1.f / float(m_depthH)},
       {float(vp.X), float(vp.Y), float(vp.Width), float(vp.Height)},
       {radius, 0.6f, clampf(g_cfg.aoPower, 0.25f, 4.f), clampf(g_cfg.aoMaxPixels, 16.f, 1024.f)},
       {fadeEnd * 0.6f, fadeEnd, 0.f, 0.f},
+      {m_viewRot._31, m_viewRot._32, m_viewRot._33, 0.f},  // world up in view space (row 3: view = world x M)
   };
   const float tol = clampf(g_cfg.aoBlurDepth, 0.005f, 0.5f);
 
@@ -1149,7 +1155,7 @@ void Renderer::drawAo(IDirect3DDevice9* dev) {
   dev->SetViewport(&hvp);
   dev->SetVertexShaderConstantF(0, halfPixelHalf, 1);
   dev->SetPixelShader(m_aoPs);
-  dev->SetPixelShaderConstantF(0, &consts[0][0], 6);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 7);
   dev->SetTexture(0, m_depthTex);
   dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
 
@@ -1166,26 +1172,67 @@ void Renderer::drawAo(IDirect3DDevice9* dev) {
     dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
   }
 
-  // 4: upsample, multiplied into the scene (debug view 7: the AO alone)
-  const bool debug = g_cfg.debugView == 7;
+  // 4: upsample + GI, written over the scene from a copy of it (debug view 7:
+  // the AO alone, 8: the GI gain). Without a copy: AO multiplied in by blending.
+  const int dbg = g_cfg.debugView == 7 ? 1 : (g_cfg.debugView == 8 ? 2 : 0);
+  bool haveScene = false;
+  {
+    D3DSURFACE_DESC rd{};
+    rt->GetDesc(&rd);
+    if (!m_aoSceneTex || rd.Width != m_aoSceneW || rd.Height != m_aoSceneH) {
+      safeRelease(m_aoSceneSurf);
+      safeRelease(m_aoSceneTex);
+      m_aoSceneW = m_aoSceneH = 0;
+      if (SUCCEEDED(dev->CreateTexture(rd.Width, rd.Height, 1, D3DUSAGE_RENDERTARGET, rd.Format, D3DPOOL_DEFAULT,
+                                       &m_aoSceneTex, nullptr)) &&
+          SUCCEEDED(m_aoSceneTex->GetSurfaceLevel(0, &m_aoSceneSurf))) {
+        m_aoSceneW = rd.Width;
+        m_aoSceneH = rd.Height;
+      } else {
+        WA_LOG("renderer: GI scene copy %ux%u failed, AO only", rd.Width, rd.Height);
+        safeRelease(m_aoSceneSurf);
+        safeRelease(m_aoSceneTex);
+      }
+    }
+    if (m_aoSceneSurf && SUCCEEDED(dev->StretchRect(rt, nullptr, m_aoSceneSurf, nullptr, D3DTEXF_NONE)))
+      haveScene = true;
+  }
   dev->SetRenderTarget(0, rt);
   dev->SetViewport(&vp);
   const float halfPixel[4] = {-1.f / float(vp.Width), 1.f / float(vp.Height), 0.f, 0.f};
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
-  const float ac[5][4] = {
+
+  // light colours of this frame: the game's ambient (sky) and sun (ground bounce)
+  const D3DCOLORVALUE amb = c.haveSun ? c.sunAmbient : D3DCOLORVALUE{0.35f, 0.35f, 0.4f, 1.f};
+  const D3DCOLORVALUE sun = c.haveSun ? c.sunDiffuse : D3DCOLORVALUE{0.6f, 0.55f, 0.5f, 1.f};
+  const float* L = m_lightInit ? m_lightDir : m_sunDir;
+  const float sunUp = clampf(L[2], 0.f, 1.f) * m_outdoor;
+  const float sky = clampf(g_cfg.giSky, 0.f, 4.f), ga = clampf(g_cfg.giGroundAlbedo, 0.f, 1.f);
+  const float ac[9][4] = {
       {consts[0][0], consts[0][1], consts[0][2], consts[0][3]},
       {0.f, 0.f, 0.f, 0.f},
       {consts[2][0], consts[2][1], consts[2][2], consts[2][3]},
       {0.f, 0.f, 0.f, 0.f},
-      {1.f / float(w), 1.f / float(h), debug ? 1.f : clampf(g_cfg.aoStrength, 0.f, 1.f), tol},
+      {1.f / float(w), 1.f / float(h), dbg == 1 ? 1.f : clampf(g_cfg.aoStrength, 0.f, 1.f), tol},
+      {amb.r * sky, amb.g * sky, amb.b * sky, 0.f},
+      {sun.r * sunUp * ga + amb.r * 0.3f, sun.g * sunUp * ga + amb.g * 0.3f, sun.b * sunUp * ga + amb.b * 0.3f, 0.f},
+      {amb.r, amb.g, amb.b, 0.f},
+      {g_cfg.giMultiBounce ? 1.f : 0.f, clampf(g_cfg.giAmbient, 0.f, 2.f), float(dbg), haveScene ? 1.f : 0.f},
   };
   dev->SetPixelShader(m_aoApplyPs);
-  dev->SetPixelShaderConstantF(0, &ac[0][0], 5);
+  dev->SetPixelShaderConstantF(0, &ac[0][0], 9);
   dev->SetTexture(0, m_depthTex);
   dev->SetTexture(1, m_aoTex[0]);
+  dev->SetTexture(2, haveScene ? m_aoSceneTex : nullptr);
+  dev->SetSamplerState(2, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(2, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+  dev->SetSamplerState(2, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+  dev->SetSamplerState(2, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(2, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(2, D3DSAMP_SRGBTEXTURE, FALSE);
   dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN |
                                                   D3DCOLORWRITEENABLE_BLUE);
-  if (!debug) {
+  if (!haveScene && dbg == 0) {
     dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
     dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
     dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
@@ -1193,6 +1240,7 @@ void Renderer::drawAo(IDirect3DDevice9* dev) {
     dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
   }
   dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  dev->SetTexture(2, nullptr);
   dev->SetTexture(1, nullptr);
   rt->Release();
 
@@ -1681,7 +1729,7 @@ void Renderer::render(IDirect3DDevice9* dev) {
       setDepthStencilRaw(dev, nullptr);
     }
     drawRays(dev);
-    if (g_cfg.debugView != 7) drawFog(dev);
+    if (g_cfg.debugView != 7 && g_cfg.debugView != 8) drawFog(dev);
     setDepthStencilRaw(dev, ds);
     if (ds) ds->Release();
   }

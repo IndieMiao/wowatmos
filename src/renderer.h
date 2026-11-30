@@ -110,6 +110,9 @@ class Renderer {
   unsigned m_bedFrame = ~0u;
   IDirect3DTexture9* m_aoTex[2] = {};      // half-size AO (r) + view depth (g), ping-pong
   IDirect3DSurface9* m_aoSurf[2] = {};
+  IDirect3DTexture9* m_aoSceneTex = nullptr;  // copy of the scene for the GI apply pass
+  IDirect3DSurface9* m_aoSceneSurf = nullptr;
+  UINT m_aoSceneW = 0, m_aoSceneH = 0;
   UINT m_aoW = 0, m_aoH = 0;
   unsigned m_aoFrame = ~0u;                // frame the AO was applied in
   IDirect3DTexture9* m_raysTex = nullptr;  // quarter-size god rays

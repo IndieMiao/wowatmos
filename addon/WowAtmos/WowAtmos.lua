@@ -114,6 +114,16 @@ local GROUPS = {
     },
   },
   {
+    name = "Global illumination",
+    desc = "Cheap GI on top of the AO: multi-bounce (creases keep the surface colour) and hemisphere ambient (sky light on open surfaces, warm sunlit-ground bounce underneath). Debug view 8 shows the added light.",
+    checks = { { "gi.multiBounce", "Multi-bounce AO" } },
+    sliders = {
+      { "gi.ambient",      "Hemisphere ambient",     0,     2,     0.05 },
+      { "gi.sky",          "Sky light",              0,     3,     0.05 },
+      { "gi.groundAlbedo", "Ground bounce",          0,     1,     0.05 },
+    },
+  },
+  {
     name = "Water",
     desc = "Reflections, ripples and depth tint on water surfaces.",
     checks = { { "water.enabled", "Enabled" } },
