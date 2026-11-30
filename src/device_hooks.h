@@ -84,6 +84,8 @@ void worldEnd();
 void armFrameLog();
 // True for the one world frame that was just written to the frame log.
 bool frameLoggedThisFrame();
+// True while the current world frame is being written to the frame log.
+bool frameLogActiveNow();
 
 // Renderer callbacks around IDirect3DDevice9::Reset.
 // Called right after each water surface draw, with that draw's arguments, so the
@@ -100,9 +102,13 @@ void setBeforeWaterCallback(BeforeWaterCallback cb);
 // shaders: bones at c31 + 3*i, projection in c2..c5, output in view space),
 // with that draw's arguments, the root bone's view-space position, the camera
 // VIEW rotation in use and the game's c2..c5 (to restore after a replay).
+// rootState: 1 = the root bone (c31..c33) was uploaded for this draw, 0 = no
+// constants changed since the last model draw (same model, next part),
+// 2 = other per-object constants changed but not the root: a new object whose
+// root bone we can't see (the mirror holds the previous model's).
 using CasterCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
-                                UINT start, UINT prims, const float rootBone[3], const D3DMATRIX& cameraView,
-                                const float gameProj[4][4]);
+                                UINT start, UINT prims, const float rootBone[3], int rootState,
+                                const D3DMATRIX& cameraView, const float gameProj[4][4]);
 void setCasterCallback(CasterCallback cb);
 
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);

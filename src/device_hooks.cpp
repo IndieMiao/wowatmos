@@ -67,6 +67,8 @@ bool g_haveCameraView = false;
 constexpr int kVsMirror = 34;  // up to c33: the projection (c2..c5) and the root bone (c31..c33)
 float g_vsConst[kVsMirror][4] = {};
 int g_vsDrawsLogged = 0;
+bool g_rootWritten = false;   // c31..c33 written since the last model draw
+bool g_objectWritten = false; // per-object constants below c31 written since the last model draw
 DrawPrimitiveFn oDrawPrimitive = nullptr;
 DrawIndexedPrimitiveFn oDrawIndexedPrimitive = nullptr;
 DrawPrimitiveUPFn oDrawPrimitiveUP = nullptr;
@@ -403,6 +405,8 @@ HRESULT STDMETHODCALLTYPE hkSetRenderState(IDirect3DDevice9* self, D3DRENDERSTAT
 
 HRESULT STDMETHODCALLTYPE hkSetVSConstF(IDirect3DDevice9* self, UINT start, const float* data, UINT count) {
   if (!g_internal && data) {
+    if (start <= 31 && start + count > 31) g_rootWritten = true;
+    else if (start < 31 && start >= 6) g_objectWritten = true;
     for (UINT r = 0; r < count && start + r < UINT(kVsMirror); ++r)
       for (int k = 0; k < 4; ++k) g_vsConst[start + r][k] = data[r * 4 + k];
     if (g_logActive) WA_LOG("SetVertexShaderConstantF c%u..c%u (%u regs)", start, start + count - 1, count);
@@ -458,11 +462,13 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
   if (g_inWorld && !g_internal && g_casterCb && g_curVS && g_haveCameraView && !g_alphaBlend && g_zWrite &&
       g_curViewport.MaxZ < 0.97f) {
     const float root[3] = {g_vsConst[31][3], g_vsConst[32][3], g_vsConst[33][3]};
+    int rootState = g_rootWritten ? 1 : (g_objectWritten ? 2 : 0);
     g_internal = true;
-    g_casterCb(self, t, base, minIdx, nv, start, prims, root, g_lastCameraView,
+    g_casterCb(self, t, base, minIdx, nv, start, prims, root, rootState, g_lastCameraView,
                reinterpret_cast<const float(*)[4]>(&g_vsConst[2][0]));
     g_internal = false;
   }
+  if (g_curVS) g_rootWritten = g_objectWritten = false;
   return hr;
 }
 
@@ -542,6 +548,7 @@ HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s) {
 
 void armFrameLog() { g_logArmed = true; }
 bool frameLoggedThisFrame() { return g_loggedThisFrame; }
+bool frameLogActiveNow() { return g_logActive; }
 
 void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
 void setCasterCallback(CasterCallback cb) { g_casterCb = cb; }

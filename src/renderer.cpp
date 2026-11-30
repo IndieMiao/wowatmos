@@ -730,6 +730,7 @@ bool Renderer::sunOnScreen(float uv[2], float& fade) const {
 }
 
 // ---------------------------------------------------------------- unit shadows
+static bool g_logCasters = false;  // set while the frame log runs (see drawCaster)
 // Once per frame, at the first skinned model: the light's frame around the
 // player, the matrix that takes the models' view-space output to the light, and
 // the units in view space to recognise their models by the root bone.
@@ -824,32 +825,63 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   m_unitN = 0;
   const float reach2 = (m_lRange * 1.3f) * (m_lRange * 1.3f);
   for (int i = 0; i < n; ++i) {
-    float w[3] = {units[i].pos.x - cam.x, units[i].pos.y - cam.y, units[i].pos.z - cam.z};
     float dx = units[i].pos.x - player.x, dy = units[i].pos.y - player.y;
     if (dx * dx + dy * dy > reach2) continue;
-    float* v = m_unitView[m_unitN];
-    for (int j = 0; j < 3; ++j) v[j] = w[0] * camView.m[0][j] + w[1] * camView.m[1][j] + w[2] * camView.m[2][j];
-    float tol = 3.f + 2.f * (units[i].radius > 0.f ? units[i].radius : 0.5f);
-    m_unitTol2[m_unitN] = tol * tol;
+    m_unitPos[m_unitN][0] = units[i].pos.x;
+    m_unitPos[m_unitN][1] = units[i].pos.y;
+    m_unitPos[m_unitN][2] = units[i].pos.z;
+    m_unitRadius[m_unitN] = units[i].radius > 0.f ? units[i].radius : 0.5f;
     ++m_unitN;
   }
+  m_shadowCam[0] = cam.x;
+  m_shadowCam[1] = cam.y;
+  m_shadowCam[2] = cam.z;
+  m_shadowView = camView;
   return m_unitN > 0;
 }
 
 void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                          UINT prims, const float root[3], const D3DMATRIX& camView, const float gameProj[4][4]) {
+                          UINT prims, const float root[3], int rootState, const D3DMATRIX& camView,
+                          const float gameProj[4][4]) {
   if (m_shadowPrepFrame != g_capture.frameId) {
     m_shadowPrepFrame = g_capture.frameId;
     m_shadowFrameOk = prepareShadowFrame(dev, camView);
+    m_lastCasterWasUnit = false;
   }
+  g_logCasters = frameLogActiveNow();
   if (!m_shadowFrameOk) return;
 
-  // is it a unit's model? (its root bone sits where a unit stands)
-  bool unit = false;
-  for (int i = 0; i < m_unitN && !unit; ++i) {
-    float dx = root[0] - m_unitView[i][0], dy = root[1] - m_unitView[i][1], dz = root[2] - m_unitView[i][2];
-    unit = dx * dx + dy * dy + dz * dz < m_unitTol2[i];
+  // Is it a unit's model? Its root bone sits right over where a unit stands:
+  // tight sideways (a fence or crate next to you must not count), loose upward
+  // (a rider sits a few yards above the mount's position).
+  if (rootState == 2) {  // a new object without its root bone: can't tell, leave it out
+    m_lastCasterWasUnit = false;
+    return;
   }
+  if (rootState == 0) {  // next part of the same model
+    if (!m_lastCasterWasUnit) return;
+  }
+  const D3DMATRIX& V = m_shadowView;
+  float w[3];
+  for (int k = 0; k < 3; ++k)
+    w[k] = m_shadowCam[k] + V.m[k][0] * root[0] + V.m[k][1] * root[1] + V.m[k][2] * root[2];
+  bool unit = rootState == 0;  // inherited "unit"
+  float bestH = 1e9f, bestV = 0.f;
+  for (int i = 0; i < m_unitN && !unit; ++i) {
+    float dx = w[0] - m_unitPos[i][0], dy = w[1] - m_unitPos[i][1], dz = w[2] - m_unitPos[i][2];
+    float h = std::sqrt(dx * dx + dy * dy);
+    float r = m_unitRadius[i];
+    unit = h < 1.f + 1.5f * r && dz > -1.f && dz < 3.5f + 4.f * r;
+    if (h < bestH) {
+      bestH = h;
+      bestV = dz;
+    }
+  }
+  if (g_logCasters) {
+    WA_LOG("caster: root at (%.2f %.2f %.2f) %s, nearest unit %.2f yd sideways, %.2f yd up -> %s", w[0], w[1], w[2],
+           rootState == 1 ? "fresh" : "inherited", bestH, bestV, unit ? "unit" : "scenery");
+  }
+  m_lastCasterWasUnit = unit;
   if (!unit) return;
 
   IDirect3DSurface9* rt = nullptr;

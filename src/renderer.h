@@ -18,7 +18,8 @@ class Renderer {
   // A skinned model was just drawn: if it belongs to a unit, draw it again into
   // the shadow map from the light.
   void drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                  UINT prims, const float rootBone[3], const D3DMATRIX& cameraView, const float gameProj[4][4]);
+                  UINT prims, const float rootBone[3], int rootState, const D3DMATRIX& cameraView,
+                  const float gameProj[4][4]);
 
   // A water surface was just drawn: draw it again into the water mask.
   void drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
@@ -88,8 +89,11 @@ class Renderer {
   float m_lRange = 40.f, m_lDepth = 100.f;
   float m_casterProj[4][4] = {};             // c2..c5 for the casters: camera view space -> light clip
   static constexpr int kMaxUnits = 128;
-  float m_unitView[kMaxUnits][3];
-  float m_unitTol2[kMaxUnits];
+  float m_unitPos[kMaxUnits][3];  // world feet position
+  float m_unitRadius[kMaxUnits];
+  float m_shadowCam[3] = {0, 0, 0};  // camera position of this shadow frame
+  bool m_lastCasterWasUnit = false;  // decision for the previous model (its next parts inherit it)
+  D3DMATRIX m_shadowView{};          // camera rotation of this shadow frame
   int m_unitN = 0;
   IDirect3DTexture9* m_bedTex = nullptr;    // R32F depth before the water (river / lake bed)
   IDirect3DSurface9* m_bedSurf = nullptr;
