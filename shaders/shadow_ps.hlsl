@@ -62,8 +62,14 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   }
   float shadow = occ / 12.0;
 
+  // Fade by ground distance from the player (last 20% of the range). The map
+  // reaches further along the light than across it when the light is low, and
+  // casters are only gathered within 1.3x the range, so the map edge alone made
+  // far shadows pop in and out as you moved.
+  float2 hd = p.xy - c_lCenter.xy;
+  float ground = saturate((1.0 - length(hd) * c_lRight.w) * 5.0);
   // fade toward the edge of the map, with the light's strength, and on back faces
-  shadow *= saturate((1.0 - edge) * 8.0) * c_lParams.w * facing;
+  shadow *= saturate((1.0 - edge) * 8.0) * ground * c_lParams.w * facing;
   float f = 1.0 - shadow * c_lParams.y;
   return float4(f, f, f, 1);
 }
