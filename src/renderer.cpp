@@ -630,16 +630,30 @@ bool Renderer::sunOnScreen(float uv[2], float& fade) const {
   float v[3];
   for (int k = 0; k < 3; ++k)
     v[k] = m_sunDir[0] * m_viewRot.m[0][k] + m_sunDir[1] * m_viewRot.m[1][k] + m_sunDir[2] * m_viewRot.m[2][k];
-  if (v[2] < 0.05f) return false;
+  // In front of the camera (it may be far off screen): rays point at it.
+  // Behind the camera: none.
+  if (v[2] < 0.02f) return false;
   float nx = p._11 * v[0] / v[2] + p._31;
   float ny = p._22 * v[1] / v[2] + p._32;
+  // very far off screen: keep the direction, bound the numbers
+  float big = std::fabs(nx) > std::fabs(ny) ? std::fabs(nx) : std::fabs(ny);
+  if (big > 30.f) {
+    nx *= 30.f / big;
+    ny *= 30.f / big;
+  }
+  Renderer* self = const_cast<Renderer*>(this);
+  float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+  for (int k = 0; k < 3; ++k) self->m_sunView[k] = v[k] / l;
+  self->m_mainProj[0] = p._11;
+  self->m_mainProj[1] = p._22;
+  self->m_mainProj[2] = p._31;
+  self->m_mainProj[3] = p._32;
   const D3DVIEWPORT9& vp = c.viewport;
   float px = float(vp.X) + (nx * 0.5f + 0.5f) * float(vp.Width);
   float py = float(vp.Y) + (0.5f - ny * 0.5f) * float(vp.Height);
   uv[0] = px / float(m_depthW);
   uv[1] = py / float(m_depthH);
-  float off = std::fabs(nx) > std::fabs(ny) ? std::fabs(nx) : std::fabs(ny);
-  fade = clampf(1.f - (off - 1.f) / 0.6f, 0.f, 1.f) * smoothstepf(-0.02f, 0.08f, m_sunDir[2]);
+  fade = smoothstepf(0.02f, 0.25f, v[2] / l) * smoothstepf(-0.02f, 0.08f, m_sunDir[2]);
   return fade > 0.f;
 }
 
@@ -802,10 +816,16 @@ void Renderer::drawRays(IDirect3DDevice9* dev) {
 
   const float decay = clampf(g_cfg.raysDecay, 0.8f, 0.999f);
   float norm = (1.f - std::pow(decay, 48.f)) / (1.f - decay);  // sum of the weights
-  const float consts[3][4] = {
+  const D3DVIEWPORT9& vpw = g_capture.viewport;
+  const float cosAngle = std::cos(clampf(g_cfg.raysAngle, 2.f, 120.f) * 3.14159265f / 180.f);
+  const float consts[7][4] = {
       {m_sunUv[0], m_sunUv[1], clampf(g_cfg.raysLength, 0.f, 1.f), decay},
-      {1.f / float(w), 1.f / float(h), float(m_depthW) / float(m_depthH), clampf(g_cfg.raysRadius, 0.01f, 2.f)},
-      {skyMin, 1.f / (norm * 0.35f), 0.f, 0.f},  // ~1 looking at the sun through open sky
+      {1.f / float(w), 1.f / float(h), 0.8f, cosAngle},  // march at most 0.8 of the screen
+      {skyMin, 1.f / (norm * 0.35f), 0.f, 0.f},          // ~1 looking at the sun through open sky
+      {m_sunView[0], m_sunView[1], m_sunView[2], 0.f},
+      {m_mainProj[0], m_mainProj[1], m_mainProj[2], m_mainProj[3]},
+      {float(vpw.X), float(vpw.Y), float(vpw.Width), float(vpw.Height)},
+      {1.f / float(m_depthW), 1.f / float(m_depthH), 0.f, 0.f},
   };
 
   IDirect3DSurface9* gameRt = nullptr;
@@ -817,7 +837,7 @@ void Renderer::drawRays(IDirect3DDevice9* dev) {
   dev->SetVertexShader(m_vs);
   dev->SetPixelShader(m_raysPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
-  dev->SetPixelShaderConstantF(0, &consts[0][0], 3);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 7);
   dev->SetFVF(D3DFVF_XYZ);
   dev->SetTexture(0, m_depthTex);
   dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT);

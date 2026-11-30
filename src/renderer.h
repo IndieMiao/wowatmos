@@ -77,6 +77,8 @@ class Renderer {
   bool m_raysValid = false;                // drawn this frame
   float m_sunUv[2] = {0.5f, 0.5f};         // sun position this frame (render target uv)
   float m_raysFade = 0.f;
+  float m_sunView[3] = {0, 0, 1};          // sun direction in view space this frame
+  float m_mainProj[4] = {1, 1, 0, 0};      // main projection _11 _22 _31 _32
 
   // GPU timing (ring of query sets so we never wait on the GPU)
   static constexpr int kTimingSlots = 4;

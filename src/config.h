@@ -69,7 +69,7 @@ struct Config {
   float raysIntensity = 0.6f;  // brightness of the shafts
   float raysLength = 0.9f;     // 0..1: how far toward the sun each pixel looks
   float raysDecay = 0.965f;    // 0.9..0.999: how fast a shaft fades with distance from the sun
-  float raysRadius = 0.45f;    // screen heights around the sun whose sky emits rays
+  float raysAngle = 35.0f;     // degrees around the sun whose sky emits rays (also when the sun is off screen)
 
   // [sun]
   int sunSource = 0;          // 0 = the sun/moon drawn in the sky (else the light), 1 = fixed below, 2 = the light

@@ -43,7 +43,7 @@ local SLIDERS_RAYS = {
   { "rays.intensity",    "God rays intensity",      0,     2,     0.05 },
   { "rays.length",       "God rays length",         0.1,   1,     0.05 },
   { "rays.decay",        "God rays falloff",        0.9,   0.999, 0.001 },
-  { "rays.radius",       "God rays source radius",  0.05,  1.5,   0.05 },
+  { "rays.angle",        "God rays angle (deg)",    5,     120,   1 },
 }
 
 local SLIDERS_WATER = {
