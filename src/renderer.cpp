@@ -1390,9 +1390,15 @@ void Renderer::drawTextMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base,
 // the depth unbound (we sample it).
 void Renderer::midFramePasses(IDirect3DDevice9* dev, int passes) {
   if (!g_cfg.enabled || !g_cfg.fogEnabled || !m_fogPs || !m_vs || m_mode != 2 || !m_depthTex || !m_stateBlock ||
-      dev != m_dev || m_failed || !g_capture.haveViewport)
+      dev != m_dev || m_failed)
     return;
-  if (!computeCamera()) return;
+  // the world viewport is often set once before RenderWorld: take the current one (as render() does)
+  WorldCapture& c = g_capture;
+  if (!c.haveViewport && SUCCEEDED(dev->GetViewport(&c.viewport))) c.haveViewport = true;
+  if (!c.haveViewport || c.bandCount == 0 || !computeCamera()) {
+    if (frameLogActiveNow()) WA_LOG("mid-frame passes %d skipped (viewport %d, bands %d)", passes, c.haveViewport, c.bandCount);
+    return;
+  }
   IDirect3DSurface9* ds = nullptr;
   dev->GetDepthStencilSurface(&ds);
   m_stateBlock->Capture();
@@ -1454,8 +1460,8 @@ bool Renderer::copyDepth(IDirect3DDevice9* dev, IDirect3DTexture9*& tex, IDirect
 // depth-test as the game intends (the water hid parts of them).
 void Renderer::restoreDepthAfterWater(IDirect3DDevice9* dev) {
   if (!m_restorePs || !m_copyPs || !m_vs || m_mode != 2 || !m_depthTex || !m_stateBlock || dev != m_dev ||
-      m_failed || m_bedFrame != g_capture.frameId || !m_bedTex)
-    return;
+      m_failed || m_bedFrame != g_capture.frameId || !m_bedTex || m_waterPassFrame != g_capture.frameId)
+    return;  // (without the water pass done, the end-of-frame one still needs the water depth)
   IDirect3DSurface9* rt = nullptr;
   if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
   IDirect3DSurface9* ds = nullptr;
