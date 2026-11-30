@@ -9,7 +9,7 @@ float4 c_lUp : register(c31);      // up xyz, 0
 float4 c_lFwd : register(c32);     // forward (the way the light travels) xyz, 1/(2*depth)
 float4 c_lCenter : register(c33);  // map centre (world) xyz, depth (half range along the light)
 float4 c_lParams : register(c34);  // bias (depth units), strength, filter radius (uv), fade
-float4 c_lToward : register(c35);  // direction toward the light (world), 0
+float4 c_lToward : register(c35);  // direction toward the light (world), reach (depth units)
 
 sampler2D s_shadow : register(s7);  // INTZ shadow depth, point sampled
 
@@ -47,14 +47,20 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   // rotate the Poisson disc per pixel against banding
   float a = 6.2831853 * frac(52.9829189 * frac(dot(vpos, float2(0.06711056, 0.00583715))));
   float2x2 rot = float2x2(cos(a), -sin(a), sin(a), cos(a));
-  float lit = 0.0;
+  // Only units cast, so nothing between a roof / bridge and the ground below
+  // stops the light: a unit up there would also shadow the ground. A receiver
+  // counts as occluded only within `reach` behind the occluder, fading out over
+  // the last third.
+  float occ = 0.0;
   float ref = lz - c_lParams.x;
+  float reach = c_lToward.w;
   [unroll] for (int i = 0; i < 12; ++i) {
     float2 o = mul(rot, kPoisson[i]) * c_lParams.z;
     float d = tex2Dlod(s_shadow, float4(uv + o, 0, 0)).r;
-    lit += ref <= d ? 1.0 : 0.0;
+    float behind = ref - d;
+    occ += behind > 0.0 ? saturate((reach - behind) / (reach * 0.33)) : 0.0;
   }
-  float shadow = 1.0 - lit / 12.0;
+  float shadow = occ / 12.0;
 
   // fade toward the edge of the map, with the light's strength, and on back faces
   shadow *= saturate((1.0 - edge) * 8.0) * c_lParams.w * facing;

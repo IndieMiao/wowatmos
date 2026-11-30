@@ -1282,6 +1282,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   // unit shadows first, multiplied into the scene (before water and fog)
   if (!debug && m_shadowPs && m_shadowFrame == g_capture.frameId && m_casterCount > 0) {
     const float vis = smoothstepf(0.05f, 0.2f, m_lToward[2]) * m_outdoor;
+    // shadow reach along the light (depth units): a height drop of shadowReach
+    // yards is shadowReach / sin(elevation) yards along the light ray
+    const float sinElev = m_lToward[2] > 0.2f ? m_lToward[2] : 0.2f;
+    const float reach = (g_cfg.shadowReach > 0.5f ? g_cfg.shadowReach : 0.5f) / sinElev / (2.f * m_lDepth);
     const float sc[6][4] = {
         {m_lRight[0], m_lRight[1], m_lRight[2], 1.f / m_lRange},
         {m_lUp[0], m_lUp[1], m_lUp[2], 0.f},
@@ -1289,7 +1293,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
         {m_lCenter[0], m_lCenter[1], m_lCenter[2], m_lDepth},
         {(g_cfg.shadowBias + 2.f * m_lRange / float(m_shadowSizeCur)) / (2.f * m_lDepth),
          clampf(g_cfg.shadowStrength, 0.f, 1.f), g_cfg.shadowSoftness / float(m_shadowSizeCur), vis},
-        {m_lToward[0], m_lToward[1], m_lToward[2], 0.f},
+        {m_lToward[0], m_lToward[1], m_lToward[2], reach},
     };
     dev->SetPixelShaderConstantF(30, &sc[0][0], 6);
     dev->SetTexture(7, m_shadowTex);

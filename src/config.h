@@ -76,6 +76,7 @@ struct Config {
   int shadowSize = 2048;         // shadow map texels per side
   float shadowSoftness = 1.5f;   // filter radius in texels
   float shadowBias = 0.05f;      // yards of slack against self-shadowing speckle
+  float shadowReach = 5.f;       // yards (height) below a unit its shadow can fall; deeper surfaces stay lit
   int shadowSource = 0;          // 0 = the game's light direction, 1 = the sun / moon in the sky
 
   // [rays] screen-space god rays from the sun

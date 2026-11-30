@@ -86,6 +86,7 @@ static const Entry kEntries[] = {
   E("shadow", "size", Int, shadowSize, "shadow map texels per side (1024 / 2048 / 4096)"),
   E("shadow", "softness", Float, shadowSoftness, "edge softness, in shadow map texels"),
   E("shadow", "bias", Float, shadowBias, "yards of slack against speckle on lit surfaces"),
+  E("shadow", "reach", Float, shadowReach, "yards (in height) a unit's shadow falls below it; keeps a unit on a roof or bridge from also shadowing the ground under it"),
   E("shadow", "source", Int, shadowSource, "0 = the game's light direction (matches the lighting), 1 = the sun / moon drawn in the sky"),
 
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),

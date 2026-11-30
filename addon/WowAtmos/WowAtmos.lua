@@ -85,6 +85,7 @@ local GROUPS = {
       { "shadow.range",      "Range (yards)",          10,    120,   5 },
       { "shadow.softness",   "Softness (texels)",      0,     6,     0.25 },
       { "shadow.bias",       "Bias (yards)",           0,     0.5,   0.01 },
+      { "shadow.reach",      "Reach below unit (yards)", 1,   20,    0.5 },
     },
   },
   {
