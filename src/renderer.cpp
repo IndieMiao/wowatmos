@@ -476,6 +476,27 @@ void Renderer::updateFrameState(float dt) {
       }
     }
   }
+  if (frameLoggedThisFrame()) {
+    // where every sky body lands on screen, to compare with a screenshot
+    int order[WorldCapture::kMaxBands];
+    if (surfaceBands(order) > 0) {
+      const D3DMATRIX& p = c.bands[order[0]].proj;
+      const D3DVIEWPORT9& vp = c.viewport;
+      for (int i = 0; i < c.bodyCount; ++i) {
+        const D3DVECTOR& b = c.bodies[i];
+        if (b.z <= 0.f) {
+          WA_LOG("sun: body %d behind the camera", i);
+          continue;
+        }
+        float nx = p._11 * b.x / b.z + p._31, ny = p._22 * b.y / b.z + p._32;
+        WA_LOG("sun: body %d on screen at pixel (%.0f, %.0f) of %lux%lu", i,
+               vp.X + (nx * 0.5f + 0.5f) * vp.Width, vp.Y + (0.5f - ny * 0.5f) * vp.Height, vp.Width, vp.Height);
+      }
+    }
+    WA_LOG("sun: light direction (%.3f %.3f %.3f), chosen toward-sun (%.3f %.3f %.3f) from %s",
+           c.sunDirection.x, c.sunDirection.y, c.sunDirection.z, target[0], target[1], target[2],
+           fromSky ? "a sky body" : "the light / fixed");
+  }
   if (fromSky) {
     // taken from the sky above
   } else if (g_cfg.sunSource == 1 || !c.haveSun) {

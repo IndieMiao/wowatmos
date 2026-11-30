@@ -22,6 +22,7 @@ ResetCallback g_resetCb = nullptr;
 // ---- frame log state
 bool g_logArmed = false;
 bool g_logActive = false;
+bool g_loggedThisFrame = false;
 int g_logDraws = 0;
 constexpr int kMaxLoggedDraws = 4000;
 
@@ -452,6 +453,7 @@ HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s) {
 }
 
 void armFrameLog() { g_logArmed = true; }
+bool frameLoggedThisFrame() { return g_loggedThisFrame; }
 
 void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
 void setBeforeWaterCallback(BeforeWaterCallback cb) { g_beforeWaterCb = cb; }
@@ -460,6 +462,7 @@ void worldBegin() {
   g_capture.beginFrame();
   ++g_capture.frameId;
   g_bedDone = false;
+  g_loggedThisFrame = false;
   g_fogTallyN = 0;
   g_waterDraws = 0;
   g_viewTallyN = 0;
@@ -495,6 +498,7 @@ void worldEnd() {
 
   if (!g_logActive) return;
   g_logActive = false;
+  g_loggedThisFrame = true;
   WA_LOG("==== frame log end: %d draws inside RenderWorld, %d water surfaces given depth ====", g_logDraws,
          g_waterDraws);
   WA_LOG("capture: rotation=%d fullView=%d viewport=%d sun=%d fog=%d bands=%d", c.haveRotation, c.haveFullView,

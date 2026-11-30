@@ -82,6 +82,8 @@ void worldEnd();
 
 // Frame log: when armed, the next world frame logs every draw call with its state.
 void armFrameLog();
+// True for the one world frame that was just written to the frame log.
+bool frameLoggedThisFrame();
 
 // Renderer callbacks around IDirect3DDevice9::Reset.
 // Called right after each water surface draw, with that draw's arguments, so the
