@@ -13,22 +13,37 @@ float phaseHG(float cosTheta, float g) {
   return (1.0 - g2) / (denom * sqrt(denom));
 }
 
-// Optical depth of one exponential layer along a ray from p0, direction dir
-// (unit), over length len.
-float layerDepth(float3 p0, float3 dir, float len, float density, float falloff, float base) {
-  // density at the ray start; the exponent is clamped so a camera far below
-  // the base height can't overflow
-  float startDensity = density * exp(clamp(-falloff * (p0.z - base), -80.0, 80.0));
-  float k = falloff * dir.z * len;
+// Integral of exp(-f * (h0 + dz * t)) for t in [0, len].
+float expSegment(float h0, float dz, float len, float f) {
+  float k = f * dz * len;
   // (1 - e^-k) / k, with its series near 0 (looking level)
   float factor = abs(k) > 1e-3 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k;
-  return startDensity * factor * len;
+  return exp(clamp(-f * h0, -80.0, 80.0)) * factor * len;
+}
+
+// Optical depth of one layer along a ray from p0, direction dir (unit), over
+// length len. Density d * exp(-f * (z - base)) above the base, but it stops
+// growing "floorDepth" yards under the base: in WoW the base follows the
+// ground under the player, and valleys far below would otherwise turn into
+// walls of fog. Exponential above that floor, constant below, both analytic.
+float layerDepth(float3 p0, float3 dir, float len, float density, float falloff, float base, float floorDepth) {
+  float floorZ = base - floorDepth;
+  float cap = density * exp(min(falloff * floorDepth, 80.0));  // the density at and under the floor
+  float h0 = p0.z - floorZ;
+  float dz = dir.z;
+  float tc = abs(dz) > 1e-5 ? -h0 / dz : -1.0;  // where the ray crosses the floor
+  if (tc <= 0.0 || tc >= len) {
+    if (h0 + dz * len * 0.5 <= 0.0) return cap * len;  // all under the floor
+    return cap * expSegment(h0, dz, len, falloff);
+  }
+  if (h0 > 0.0) return cap * (expSegment(h0, dz, tc, falloff) + (len - tc));  // goes down through it
+  return cap * (tc + expSegment(0.0, dz, len - tc, falloff));                // comes up through it
 }
 
 // Both layers: the ground fog and the distance haze.
 float opticalDepth(float3 p0, float3 dir, float len) {
-  return layerDepth(p0, dir, len, c_fog0.x, c_fog0.y, c_fog0.z) +
-         layerDepth(p0, dir, len, c_fog2.x, max(c_fog2.y, 1e-5), c_fog2.z);
+  return layerDepth(p0, dir, len, c_fog0.x, c_fog0.y, c_fog0.z, c_misc.z) +
+         layerDepth(p0, dir, len, c_fog2.x, max(c_fog2.y, 1e-5), c_fog2.z, c_misc.z);
 }
 
 float4 main(float2 vpos : VPOS) : COLOR0 {

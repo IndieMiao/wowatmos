@@ -650,6 +650,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[5][2] = 1.f / float(m_depthW);
   consts[5][3] = 1.f / float(m_depthH);
   consts[6][0] = float(g_cfg.debugView);
+  consts[6][2] = clampf(g_cfg.fogBelowBase, 0.f, 200.f);
   consts[7][0] = g_cfg.fogDensity;
   consts[7][1] = g_cfg.fogFalloff;
   consts[7][2] = m_fogBase + g_cfg.fogHeightOffset;

@@ -37,6 +37,7 @@ static const Entry kEntries[] = {
   E("fog", "density", Float, fogDensity, "extinction per yard at the base height. 0.004 lets 45% through over 200 yards"),
   E("fog", "falloff", Float, fogFalloff, "1/yards: thins by e every 1/falloff yards up (0.05 = every 20 yards)"),
   E("fog", "heightOffset", Float, fogHeightOffset, "yards: base height relative to your character's (smoothed) feet"),
+  E("fog", "belowBase", Float, fogBelowBase, "yards under the base height where the fog stops getting thicker (valleys stay foggy, not walls)"),
   E("fog", "startDistance", Float, fogStartDistance, "yards from the camera before fog accumulates"),
   E("fog", "maxOpacity", Float, fogMaxOpacity, "0..1: the fog never hides more than this"),
   E("fog", "maxDistance", Float, fogMaxDistance, "yards; past this the game's own fog is the far wall"),

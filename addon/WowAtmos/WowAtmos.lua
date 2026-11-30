@@ -12,6 +12,7 @@ local SLIDERS_LEFT = {
   { "fog.density",       "Ground fog density",      0,     0.02,  0.0002 },
   { "fog.falloff",       "Ground fog falloff",      0.002, 0.3,   0.002 },
   { "fog.heightOffset",  "Ground fog height",       -50,   100,   1 },
+  { "fog.belowBase",     "Fog floor (yards below)", 0,     100,   1 },
   { "fog.startDistance", "Fog start distance",      0,     100,   1 },
   { "fog.maxOpacity",    "Max opacity",             0,     1,     0.01 },
   { "fog.maxDistance",   "Max distance",            100,   3000,  50 },
@@ -135,7 +136,7 @@ end
 function WA.Build()
   local f = CreateFrame("Frame", "WowAtmosFrame", UIParent)
   f:SetWidth(620)
-  f:SetHeight(660)
+  f:SetHeight(700)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   f:SetFrameStrata("DIALOG")
   f:SetBackdrop({

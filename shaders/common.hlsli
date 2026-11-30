@@ -4,7 +4,7 @@
 // c3       xyz camera position (world, yards), w time in seconds
 // c4       world viewport x, y, width, height (pixels)
 // c5       depth texture width, height, 1/width, 1/height
-// c6       x debug view, y number of depth bands
+// c6       x debug view, y number of depth bands, z yards under the base where fog stops thickening
 // c7       fog: density, falloff, base height (world z), start distance
 // c8       fog: max opacity, max distance, sky distance, sun g (HG anisotropy)
 // c9       fog colour rgb
