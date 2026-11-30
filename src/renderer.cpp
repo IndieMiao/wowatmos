@@ -407,21 +407,45 @@ bool Renderer::computeCamera() {
   m_viewRot = c.viewRotation;
   m_viewRot._41 = m_viewRot._42 = m_viewRot._43 = 0.f;
 
+  // Position: the game's own camera object first (what the client builds its
+  // view from); a full VIEW matrix seen this frame only as a fallback. Both are
+  // compared so a mismatch shows up in the log.
+  game::Vec3 p;
+  bool haveGame = game::cameraPosition(p);
+  float fv[3] = {0, 0, 0};
+  bool haveFv = false;
   if (c.haveFullView) {
     D3DMATRIX inv;
     if (invert(c.fullView, inv)) {
-      m_camPos[0] = inv._41;
-      m_camPos[1] = inv._42;
-      m_camPos[2] = inv._43;
-      return true;
+      fv[0] = inv._41;
+      fv[1] = inv._42;
+      fv[2] = inv._43;
+      haveFv = true;
     }
   }
-  game::Vec3 p;
-  if (!game::cameraPosition(p)) return false;
-  m_camPos[0] = p.x;
-  m_camPos[1] = p.y;
-  m_camPos[2] = p.z;
-  return true;
+  if (haveGame && haveFv) {
+    float dx = p.x - fv[0], dy = p.y - fv[1], dz = p.z - fv[2];
+    float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+    static int s_warned = 0;
+    if (d > 1.f && s_warned < 5) {
+      ++s_warned;
+      WA_LOG("camera: game camera (%.2f %.2f %.2f) vs full VIEW (%.2f %.2f %.2f): %.2f yards apart", p.x, p.y, p.z,
+             fv[0], fv[1], fv[2], d);
+    }
+  }
+  if (haveGame) {
+    m_camPos[0] = p.x;
+    m_camPos[1] = p.y;
+    m_camPos[2] = p.z;
+    return true;
+  }
+  if (haveFv) {
+    m_camPos[0] = fv[0];
+    m_camPos[1] = fv[1];
+    m_camPos[2] = fv[2];
+    return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- frame state
