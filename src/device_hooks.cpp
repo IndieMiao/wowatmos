@@ -307,7 +307,9 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
     // Water surfaces (one 9x9 = 81-vertex grid per map chunk, alpha blended,
     // no depth write) leave the river bed in the depth buffer, so the fog
     // would measure to the bottom. Let them write depth.
-    if (nv == 81 && !g_zWrite && g_alphaBlend && g_cfg.waterDepth && g_curViewport.MaxZ < 0.97f) {
+    // (frame log, Stranglethorn river: 66 such draws, all triangle strips)
+    if (nv == 81 && t == D3DPT_TRIANGLESTRIP && !g_zWrite && g_alphaBlend && g_cfg.waterDepth &&
+        g_curViewport.MaxZ < 0.97f) {
       ++g_waterDraws;
       if (g_logActive) logDraw(self, "WATER", t, prims, nv);
       oSetRenderState(self, D3DRS_ZWRITEENABLE, TRUE);
