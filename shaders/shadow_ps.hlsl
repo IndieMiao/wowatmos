@@ -29,9 +29,12 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   if (!surface) return float4(1, 1, 1, 1);
   if (dot(n, c_camera.xyz - p) < 0.0) n = -n;
 
-  // surfaces turned away from the light are dark already
+  // Only surfaces truly turned away from the light skip the shadow (they are
+  // dark already). Gentle slopes away from a low sun keep it: the normal comes
+  // from depth derivatives (noisy at chunk seams) and a strict test made the
+  // shadow drop out in stripes on such ground.
   float ndl = dot(n, c_lToward.xyz);
-  float facing = saturate(ndl * 8.0);
+  float facing = saturate((ndl + 0.05) * 10.0);
 
   float3 l = p - c_lCenter.xyz;
   float lx = dot(l, c_lRight.xyz) * c_lRight.w;
