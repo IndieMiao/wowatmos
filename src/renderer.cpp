@@ -1021,7 +1021,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
     auto wrap = [](double v) { return float(v - std::floor(v)); };
     D3DCOLOR deep = g_cfg.waterDeepColor;
     const bool haveBed = m_bedFrame == g_capture.frameId && m_bedTex && g_cfg.waterDepthDensity > 0.f;
-    const float wc[4][4] = {
+    const float wc[5][4] = {
         {g_cfg.waterHighlight * m_outdoor, g_cfg.waterShininess > 1.f ? g_cfg.waterShininess : 1.f,
          clampf(g_cfg.waterReflection, 0.f, 1.f), g_cfg.waterRipple},
         {1.f / ((g_cfg.waterRippleSize > 0.1f ? g_cfg.waterRippleSize : 0.1f) * 8.f),
@@ -1029,8 +1029,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
         {wrap(s * 0.061), wrap(s * 0.033), wrap(-s * 0.047), wrap(s * 0.071)},
         {float((deep >> 16) & 0xFF) / 255.f, float((deep >> 8) & 0xFF) / 255.f, float(deep & 0xFF) / 255.f,
          haveBed ? 1.f : 0.f},
+        {clampf(g_cfg.waterHighlightFresnel, 0.f, 1.f), clampf(g_cfg.waterHighlightFresnelPower, 0.5f, 16.f),
+         clampf(g_cfg.waterHighlightGrazingBoost, 0.f, 20.f), 0.f},
     };
-    dev->SetPixelShaderConstantF(24, &wc[0][0], 4);
+    dev->SetPixelShaderConstantF(24, &wc[0][0], 5);
     dev->SetTexture(6, haveBed ? m_bedTex : nullptr);
     dev->SetSamplerState(6, D3DSAMP_MINFILTER, D3DTEXF_POINT);
     dev->SetSamplerState(6, D3DSAMP_MAGFILTER, D3DTEXF_POINT);

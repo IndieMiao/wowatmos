@@ -54,6 +54,9 @@ local SLIDERS_WATER = {
   { "water.rippleSize",  "Ripple size (yards)",     0.5,   20,    0.5 },
   { "water.rippleSpeed", "Ripple speed",            0,     1,     0.01 },
   { "water.highlightRipple", "Sun path width",       0,     1,     0.05 },
+  { "water.highlightFresnel", "Sun glint by view angle", 0, 1,     0.05 },
+  { "water.highlightFresnelPower", "Glint angle curve",  1,  8,     0.25 },
+  { "water.highlightGrazingBoost", "Glint boost (flat view)", 1, 6, 0.1 },
   { "water.depthDensity", "Underwater depth fog",    0,     1,     0.01 },
 }
 
@@ -157,7 +160,7 @@ end
 function WA.Build()
   local f = CreateFrame("Frame", "WowAtmosFrame", UIParent)
   f:SetWidth(920)
-  f:SetHeight(800)
+  f:SetHeight(820)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
   f:SetFrameStrata("DIALOG")
   f:SetBackdrop({

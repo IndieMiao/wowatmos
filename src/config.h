@@ -60,6 +60,9 @@ struct Config {
   float waterRippleSize = 1.5f; // yards
   float waterRippleSpeed = 0.4f;
   float waterSsrDistance = 120.f; // yards a reflected ray travels
+  float waterHighlightFresnel = 0.7f;    // 0..1: how much the highlight grows at grazing angles
+  float waterHighlightFresnelPower = 4.f; // curve: higher = only very flat views get brighter
+  float waterHighlightGrazingBoost = 3.f; // highlight multiplier looking along the water
   float waterHighlightRipple = 0.3f; // 0..1 share of the ripples the highlight sees: smaller = narrower sun path
   float waterDepthDensity = 0.12f;   // per yard of water: deep water turns to deepColor (0 = off)
   uint32_t waterDeepColor = 0x0B3A44; // 0xRRGGBB colour of deep water
