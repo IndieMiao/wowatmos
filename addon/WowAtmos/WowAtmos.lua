@@ -103,7 +103,7 @@ local GROUPS = {
   },
 }
 
-local DEBUG_NAMES = { [0] = "off", "depth", "world grid", "fog opacity", "sun glow", "god rays" }
+local DEBUG_NAMES = { [0] = "off", "depth", "world grid", "fog opacity", "sun glow", "god rays", "water reflection" }
 
 -- ------------------------------------------------------------------ helpers
 local function Print(msg)
@@ -383,7 +383,7 @@ function WA.Build()
   WA.debugButton = MakeButton(f, "Debug view", 170, function()
     local api = Api()
     if not api then return end
-    api.Set("debug.view", math.mod((api.Get("debug.view") or 0) + 1, 6))
+    api.Set("debug.view", math.mod((api.Get("debug.view") or 0) + 1, 7))
     WA.UpdateDebugLabel()
   end)
   WA.debugButton:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 14)

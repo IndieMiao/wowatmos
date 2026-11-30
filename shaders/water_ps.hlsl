@@ -131,6 +131,9 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   refl = lerp(c_fogColor.rgb, refl, hit);
   float r = F * c_water0.z * lerp(0.5, 1.0, hit);
 
+  // debug view 6: the reflection alone on the water; red = no hit (fog colour fallback)
+  if (c_misc.x > 5.5 && c_misc.x < 6.5) return float4(lerp(float3(0.6, 0.0, 0.0), refl, hit), 1.0);
+
   float a = 1.0 - T * (1.0 - r);
   float3 rgb = c_water3.rgb * ((1.0 - T) * (1.0 - r)) + refl * r + highlight;
   return float4(rgb, a);

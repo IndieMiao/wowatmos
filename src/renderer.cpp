@@ -988,7 +988,8 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
   dev->SetSamplerState(1, D3DSAMP_SRGBTEXTURE, FALSE);
 
-  const bool debug = g_cfg.debugView != 0;
+  // view 6 (water reflection) keeps the normal blending: the fog pass draws nothing then
+  const bool debug = g_cfg.debugView != 0 && g_cfg.debugView != 6;
   dev->SetRenderState(D3DRS_ZENABLE, FALSE);
   dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
   dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
