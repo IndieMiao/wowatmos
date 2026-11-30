@@ -208,7 +208,18 @@ HRESULT STDMETHODCALLTYPE hkSetTransform(IDirect3DDevice9* self, D3DTRANSFORMSTA
     g_bandDirty = true;
   }
   if (g_inWorld && !g_internal && m) {
-    if (t == D3DTS_VIEW && !isIdentity3x3(*m)) {
+    // a sky body's billboard matrix: rotation = fixed axis swap (|_13|, |_21|, |_32| = 1)
+    bool celestial = t == D3DTS_VIEW && std::fabs(std::fabs(m->_13) - 1.f) < 1e-3f &&
+                     std::fabs(std::fabs(m->_21) - 1.f) < 1e-3f && std::fabs(std::fabs(m->_32) - 1.f) < 1e-3f &&
+                     g_curViewport.MinZ >= 0.97f;
+    if (celestial) {
+      if (g_capture.bodyCount < WorldCapture::kMaxBodies) {
+        D3DVECTOR& b = g_capture.bodies[g_capture.bodyCount++];
+        b.x = m->_41;
+        b.y = m->_42;
+        b.z = m->_43;
+      }
+    } else if (t == D3DTS_VIEW && !isIdentity3x3(*m)) {
       g_capture.viewRotation = *m;
       g_capture.haveRotation = true;
       if (std::fabs(m->_41) + std::fabs(m->_42) + std::fabs(m->_43) > 1.f) {
@@ -401,6 +412,8 @@ void worldEnd() {
          c.sunDirection.z, c.sunDiffuse.r, c.sunDiffuse.g, c.sunDiffuse.b);
   for (int i = 0; i < g_fogTallyN; ++i)
     WA_LOG("  fog colour %08lX used by %d draws", g_fogTally[i].color, g_fogTally[i].count);
+  for (int i = 0; i < c.bodyCount; ++i)
+    WA_LOG("  sky body %d at camera-space (%.2f %.2f %.2f)", i, c.bodies[i].x, c.bodies[i].y, c.bodies[i].z);
   WA_LOG("  fog start %.1f end %.1f", c.fogStart, c.fogEnd);
 }
 

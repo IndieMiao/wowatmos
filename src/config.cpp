@@ -57,7 +57,7 @@ static const Entry kEntries[] = {
   E("rays", "decay", Float, raysDecay, "0.9..0.999: how fast a shaft fades away from the sun"),
   E("rays", "radius", Float, raysRadius, "screen heights around the sun whose sky emits rays"),
 
-  E("sun", "source", Int, sunSource, "0 = the game's own sun light, 1 = fixed azimuth/elevation below"),
+  E("sun", "source", Int, sunSource, "0 = the sun or moon drawn in the sky (the game's light when none), 1 = fixed azimuth/elevation below, 2 = the game's light direction"),
   E("sun", "azimuth", Float, sunAzimuth, "degrees, for source = 1"),
   E("sun", "elevation", Float, sunElevation, "degrees, for source = 1"),
   E("sun", "smooth", Float, sunSmooth, "seconds the sun direction takes to follow a change"),

@@ -46,7 +46,7 @@ struct Config {
   float raysRadius = 0.45f;    // screen heights around the sun whose sky emits rays
 
   // [sun]
-  int sunSource = 0;          // 0 = the game's directional light, 1 = fixed below
+  int sunSource = 0;          // 0 = the sun/moon drawn in the sky (else the light), 1 = fixed below, 2 = the light
   float sunAzimuth = 135.0f;  // degrees, for sunSource = 1
   float sunElevation = 35.0f; // degrees, for sunSource = 1
   float sunSmooth = 1.0f;     // seconds the sun direction takes to follow a change

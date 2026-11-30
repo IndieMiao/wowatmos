@@ -34,6 +34,13 @@ struct WorldCapture {
   bool haveViewport = false;
   D3DVIEWPORT9 viewport{};   // the world viewport (widest depth range seen)
 
+  // Sun and moon sprites of the sky: each is drawn with its own VIEW matrix whose
+  // rotation is a fixed axis swap and whose translation is the body's position
+  // in camera space (frame log, 1.12.1).
+  static constexpr int kMaxBodies = 4;
+  int bodyCount = 0;
+  D3DVECTOR bodies[kMaxBodies]{};  // camera-space positions
+
   bool haveSun = false;      // first directional light of the frame (the day/night sun)
   D3DVECTOR sunDirection{};  // direction the light travels
   D3DCOLORVALUE sunDiffuse{};
@@ -46,6 +53,7 @@ struct WorldCapture {
   void beginFrame() {
     // keep last frame's values as a fallback; only the flags say "fresh"
     haveRotation = haveFullView = haveViewport = haveSun = haveFog = false;
+    bodyCount = 0;
     bandCount = 0;
   }
 };

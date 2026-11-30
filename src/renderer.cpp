@@ -355,7 +355,31 @@ void Renderer::updateFrameState(float dt) {
 
   // --- sun direction (toward the sun) and colour
   float target[3];
-  if (g_cfg.sunSource == 1 || !c.haveSun) {
+  bool fromSky = false;
+  if (g_cfg.sunSource == 0 && c.bodyCount > 0) {
+    // The sky's sun/moon. Several bodies (sun, moons): take the one closest to
+    // where the game's light comes from, else the highest.
+    float bestScore = -10.f;
+    for (int i = 0; i < c.bodyCount; ++i) {
+      float v[3] = {c.bodies[i].x, c.bodies[i].y, c.bodies[i].z};
+      normalize3(v);
+      float w[3];
+      for (int k = 0; k < 3; ++k)
+        w[k] = v[0] * m_viewRot.m[k][0] + v[1] * m_viewRot.m[k][1] + v[2] * m_viewRot.m[k][2];
+      float score = c.haveSun ? -(w[0] * c.sunDirection.x + w[1] * c.sunDirection.y + w[2] * c.sunDirection.z)
+                              : w[2];
+      if (score > bestScore) {
+        bestScore = score;
+        target[0] = w[0];
+        target[1] = w[1];
+        target[2] = w[2];
+        fromSky = true;
+      }
+    }
+  }
+  if (fromSky) {
+    // taken from the sky above
+  } else if (g_cfg.sunSource == 1 || !c.haveSun) {
     // WoW world axes: +x north, +y west, +z up. Azimuth 0 = north, 90 = east.
     float az = g_cfg.sunAzimuth * 3.14159265f / 180.f;
     float el = g_cfg.sunElevation * 3.14159265f / 180.f;
@@ -369,7 +393,7 @@ void Renderer::updateFrameState(float dt) {
     target[2] = -c.sunDirection.z;
   }
   normalize3(target);
-  if (c.haveSun && g_cfg.sunSource == 0) {
+  if (c.haveSun && g_cfg.sunSource != 1) {
     m_sunColor[0] = clampf(c.sunDiffuse.r, 0.f, 2.f);
     m_sunColor[1] = clampf(c.sunDiffuse.g, 0.f, 2.f);
     m_sunColor[2] = clampf(c.sunDiffuse.b, 0.f, 2.f);
