@@ -90,6 +90,12 @@ static const Entry kEntries[] = {
   E("shadow", "reach", Float, shadowReach, "yards (in height) a unit's shadow falls below it; keeps a unit on a roof or bridge from also shadowing the ground under it"),
   E("shadow", "source", Int, shadowSource, "0 = the game's light direction (matches the lighting), 1 = the sun / moon drawn in the sky"),
 
+  E("haze", "horizonBrightness", Float, hazeHorizonBrightness, "the game's fog colour times this far away (near it is fog.brightness): distant haze is brighter"),
+  E("haze", "distance", Float, hazeDistance, "yards where the haze reaches horizonBrightness; 0 = fog.maxDistance"),
+  E("haze", "desaturate", Float, hazeDesaturate, "0..1: how far the distant haze turns grey"),
+  E("haze", "horizonSky", Float, hazeHorizonSky, "0..1: bright band in the sky at the horizon, matching the farthest haze"),
+  E("haze", "horizonWidth", Float, hazeHorizonWidth, "degrees above the horizon where that band has faded to 1/e"),
+
   E("ao", "enabled", Bool, aoEnabled, "ambient occlusion (GTAO): contact darkening in corners, under eaves, around feet"),
   E("ao", "strength", Float, aoStrength, "0..1: how much the occlusion darkens the scene"),
   E("ao", "radius", Float, aoRadius, "yards around a point within which surfaces occlude it"),

@@ -80,6 +80,15 @@ struct Config {
   float shadowReach = 5.f;       // yards (height) below a unit its shadow can fall; deeper surfaces stay lit
   int shadowSource = 0;          // 0 = the game's light direction, 1 = the sun / moon in the sky
 
+  // [haze] aerial perspective (UE Sky Atmosphere / CryEngine TOD style): the
+  // fog brightens and greys with distance, and the sky gets a bright band at
+  // the horizon that matches the farthest haze
+  float hazeHorizonBrightness = 1.25f; // game fog colour times this at the haze distance (near: fog.brightness)
+  float hazeDistance = 0.f;            // yards where the haze reaches that brightness; 0 = fog.maxDistance
+  float hazeDesaturate = 0.25f;        // 0..1 how far the far haze turns grey
+  float hazeHorizonSky = 1.f;          // 0..1 strength of the horizon band in the sky
+  float hazeHorizonWidth = 8.f;        // degrees above the horizon where the band has faded to 1/e
+
   // [ao] ground-truth ambient occlusion (GTAO), half resolution
   bool aoEnabled = true;
   float aoStrength = 0.8f;      // 0..1 how much of the occlusion darkens the scene

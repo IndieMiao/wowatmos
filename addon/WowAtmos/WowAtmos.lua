@@ -89,6 +89,18 @@ local GROUPS = {
     },
   },
   {
+    name = "Atmosphere",
+    desc = "Aerial perspective: distant haze gets brighter and greyer, and the sky has a bright band at the horizon that matches the farthest mountains.",
+    checks = {},
+    sliders = {
+      { "haze.horizonBrightness", "Far haze brightness",    0,     3,     0.05 },
+      { "haze.distance",          "Haze distance (0=max)",  0,     3000,  50 },
+      { "haze.desaturate",        "Far haze greying",       0,     1,     0.05 },
+      { "haze.horizonSky",        "Horizon band in sky",    0,     1,     0.05 },
+      { "haze.horizonWidth",      "Horizon band (degrees)", 1,     40,    0.5 },
+    },
+  },
+  {
     name = "Ambient occlusion",
     desc = "GTAO: soft contact darkening in corners, under eaves, between rocks and around feet. Debug view 7 shows it alone.",
     checks = { { "ao.enabled", "Enabled" } },

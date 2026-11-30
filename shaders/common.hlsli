@@ -10,7 +10,8 @@
 // c9       fog colour rgb
 // c10      sun direction xyz (toward the sun, normalised), sun scatter strength
 // c11      sun colour rgb, sun visibility (0 below the horizon .. 1)
-// c18      second fog layer: density, falloff, base height (world z), 0
+// c18      second fog layer: density, falloff, base height (world z), horizon band strength (x presence)
+// c19      haze: far / near brightness ratio, 1 / sin(horizon width), desaturation, haze distance
 // c12..c17 depth bands, two registers each:
 //            (viewport MinZ, MaxZ, proj _33, proj _43), (proj _11, _22, _31, _32)
 //          band 0 is the main world band (its projection also gives sky directions)
@@ -27,6 +28,7 @@ float4 c_sunDir : register(c10);
 float4 c_sunColor : register(c11);
 float4 c_band[6] : register(c12);
 float4 c_fog2 : register(c18);
+float4 c_haze : register(c19);
 float4 c_rays : register(c20);     // rgb = god ray colour x intensity (0 = none this frame)
 float4 c_sunScreen : register(c21);  // sun position (render target uv), aspect, rays valid
 sampler2D s_rays : register(s1);   // quarter-size god rays

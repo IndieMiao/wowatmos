@@ -1401,6 +1401,15 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   consts[18][0] = g_cfg.fog2Density;
   consts[18][1] = g_cfg.fog2Falloff;
   consts[18][2] = m_fogBase + g_cfg.fog2HeightOffset;
+  consts[18][3] = clampf(g_cfg.hazeHorizonSky, 0.f, 1.f) * presence;
+  {
+    const float nearB = g_cfg.fogBrightness > 0.01f ? g_cfg.fogBrightness : 0.01f;
+    const float width = clampf(g_cfg.hazeHorizonWidth, 0.5f, 60.f) * 3.14159265f / 180.f;
+    consts[19][0] = (g_cfg.hazeHorizonBrightness > 0.f ? g_cfg.hazeHorizonBrightness : 0.f) / nearB;
+    consts[19][1] = 1.f / std::sin(width);
+    consts[19][2] = clampf(g_cfg.hazeDesaturate, 0.f, 1.f);
+    consts[19][3] = g_cfg.hazeDistance > 10.f ? g_cfg.hazeDistance : (g_cfg.fogMaxDistance > 10.f ? g_cfg.fogMaxDistance : 10.f);
+  }
 
   consts[10][0] = m_sunDir[0];
   consts[10][1] = m_sunDir[1];

@@ -129,12 +129,26 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float od = opticalDepth(cam + dir * start, dir, rayLen, jitter);
   float opacity = min(1.0 - exp(-od), c_fog1.x);
 
+  // Aerial perspective: light scattered many times over a long path makes far
+  // haze brighter and greyer than near fog; the sky right above the horizon
+  // looks through the most air and is the brightest of all (UE Sky Atmosphere,
+  // CryEngine TOD). Far terrain and the horizon sky meet at the same colour.
+  float far = sky ? 1.0 : saturate(dist / c_haze.w);
+  far = far * (2.0 - far);
+  if (sky) {
+    float band = exp(-max(dir.z, 0.0) * c_haze.y) * c_fog2.w;
+    opacity = max(opacity, band);
+  }
+
   // inscattered light: the sky's light (the game's fog colour) plus the sun's,
   // forward scattered toward the viewer
   float cosTheta = dot(dir, c_sunDir.xyz);
   float sunPhase = phaseHG(cosTheta, c_fog1.w);
   float3 sunLight = c_sunColor.rgb * (c_sunDir.w * c_sunColor.w * sunPhase);
-  float3 inscatter = c_fogColor.rgb + sunLight;
+  float3 haze = c_fogColor.rgb;
+  haze = lerp(haze, dot(haze, float3(0.299, 0.587, 0.114)).xxx, c_haze.z * far);
+  haze *= lerp(1.0, c_haze.x, far);
+  float3 inscatter = haze + sunLight;
 
   float2 uvFull = (vpos + 0.5) * c_target.zw;
   float rays = c_sunScreen.w > 0.5 ? tex2Dlod(s_rays, float4(uvFull, 0, 0)).r : 0.0;
