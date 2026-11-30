@@ -96,6 +96,15 @@ void setWaterCallback(WaterCallback cb);
 using BeforeWaterCallback = void (*)(IDirect3DDevice9* dev);
 void setBeforeWaterCallback(BeforeWaterCallback cb);
 
+// Called right after each opaque skinned-model draw (the game's M2 vertex
+// shaders: bones at c31 + 3*i, projection in c2..c5, output in view space),
+// with that draw's arguments, the root bone's view-space position, the camera
+// VIEW rotation in use and the game's c2..c5 (to restore after a replay).
+using CasterCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
+                                UINT start, UINT prims, const float rootBone[3], const D3DMATRIX& cameraView,
+                                const float gameProj[4][4]);
+void setCasterCallback(CasterCallback cb);
+
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);
 void setResetCallback(ResetCallback cb);
 

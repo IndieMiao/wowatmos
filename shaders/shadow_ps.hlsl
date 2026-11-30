@@ -1,0 +1,60 @@
+// Unit shadows: darkens the scene where the shadow map (units only, drawn from
+// the light) says the light is blocked. Blended with ZERO / SRCCOLOR, so the
+// output is a multiplier: 1 = lit, 1 - strength = full shadow.
+
+#include "common.hlsli"
+
+float4 c_lRight : register(c30);   // light basis (world): right xyz, 1/range
+float4 c_lUp : register(c31);      // up xyz, 0
+float4 c_lFwd : register(c32);     // forward (the way the light travels) xyz, 1/(2*depth)
+float4 c_lCenter : register(c33);  // map centre (world) xyz, depth (half range along the light)
+float4 c_lParams : register(c34);  // bias (depth units), strength, filter radius (uv), fade
+float4 c_lToward : register(c35);  // direction toward the light (world), 0
+
+sampler2D s_shadow : register(s7);  // INTZ shadow depth, point sampled
+
+static const float2 kPoisson[12] = {
+  float2(-0.326, -0.406), float2(-0.840, -0.074), float2(-0.696, 0.457), float2(-0.203, 0.621),
+  float2(0.962, -0.195), float2(0.473, -0.480), float2(0.519, 0.767), float2(0.185, -0.893),
+  float2(0.507, 0.064), float2(0.896, 0.412), float2(-0.322, -0.933), float2(-0.792, -0.598)
+};
+
+float4 main(float2 vpos : VPOS) : COLOR0 {
+  float depth = sampleDepth(vpos);
+  float3 viewPos;
+  bool surface = viewFromDepth(pixelToNdc(vpos), depth, viewPos);
+  float3 p = c_camera.xyz + viewToWorldDir(viewPos);
+  // surface normal from the reconstructed positions (outside any branch)
+  float3 n = normalize(cross(ddx(p), ddy(p)));
+  if (!surface) return float4(1, 1, 1, 1);
+  if (dot(n, c_camera.xyz - p) < 0.0) n = -n;
+
+  // surfaces turned away from the light are dark already
+  float ndl = dot(n, c_lToward.xyz);
+  float facing = saturate(ndl * 8.0);
+
+  float3 l = p - c_lCenter.xyz;
+  float lx = dot(l, c_lRight.xyz) * c_lRight.w;
+  float ly = dot(l, c_lUp.xyz) * c_lRight.w;
+  float lz = (dot(l, c_lFwd.xyz) + c_lCenter.w) * c_lFwd.w;
+  float edge = max(abs(lx), abs(ly));
+  if (edge >= 1.0 || lz <= 0.0 || lz >= 1.0) return float4(1, 1, 1, 1);
+  float2 uv = float2(lx * 0.5 + 0.5, 0.5 - ly * 0.5);
+
+  // rotate the Poisson disc per pixel against banding
+  float a = 6.2831853 * frac(52.9829189 * frac(dot(vpos, float2(0.06711056, 0.00583715))));
+  float2x2 rot = float2x2(cos(a), -sin(a), sin(a), cos(a));
+  float lit = 0.0;
+  float ref = lz - c_lParams.x;
+  [unroll] for (int i = 0; i < 12; ++i) {
+    float2 o = mul(rot, kPoisson[i]) * c_lParams.z;
+    float d = tex2Dlod(s_shadow, float4(uv + o, 0, 0)).r;
+    lit += ref <= d ? 1.0 : 0.0;
+  }
+  float shadow = 1.0 - lit / 12.0;
+
+  // fade toward the edge of the map, with the light's strength, and on back faces
+  shadow *= saturate((1.0 - edge) * 8.0) * c_lParams.w * facing;
+  float f = 1.0 - shadow * c_lParams.y;
+  return float4(f, f, f, 1);
+}

@@ -40,6 +40,7 @@ typedef HRESULT(STDMETHODCALLTYPE* SetViewportFn)(IDirect3DDevice9*, const D3DVI
 typedef HRESULT(STDMETHODCALLTYPE* SetLightFn)(IDirect3DDevice9*, DWORD, const D3DLIGHT9*);
 typedef HRESULT(STDMETHODCALLTYPE* SetRenderStateFn)(IDirect3DDevice9*, D3DRENDERSTATETYPE, DWORD);
 typedef HRESULT(STDMETHODCALLTYPE* SetVSConstFFn)(IDirect3DDevice9*, UINT, const float*, UINT);
+typedef HRESULT(STDMETHODCALLTYPE* SetVertexShaderFn)(IDirect3DDevice9*, IDirect3DVertexShader9*);
 typedef HRESULT(STDMETHODCALLTYPE* DrawPrimitiveFn)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
 typedef HRESULT(STDMETHODCALLTYPE* DrawIndexedPrimitiveFn)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 typedef HRESULT(STDMETHODCALLTYPE* DrawPrimitiveUPFn)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT);
@@ -56,9 +57,14 @@ SetViewportFn oSetViewport = nullptr;
 SetLightFn oSetLight = nullptr;
 SetRenderStateFn oSetRenderState = nullptr;
 SetVSConstFFn oSetVSConstF = nullptr;
+SetVertexShaderFn oSetVertexShader = nullptr;
+IDirect3DVertexShader9* g_curVS = nullptr;
+CasterCallback g_casterCb = nullptr;
+D3DMATRIX g_lastCameraView{};  // last non-billboard, non-identity VIEW set (the camera rotation)
+bool g_haveCameraView = false;
 
 // mirror of the first vertex shader constants (for the frame log)
-constexpr int kVsMirror = 32;
+constexpr int kVsMirror = 34;  // up to c33: the projection (c2..c5) and the root bone (c31..c33)
 float g_vsConst[kVsMirror][4] = {};
 int g_vsDrawsLogged = 0;
 DrawPrimitiveFn oDrawPrimitive = nullptr;
@@ -329,6 +335,10 @@ HRESULT STDMETHODCALLTYPE hkSetTransform(IDirect3DDevice9* self, D3DTRANSFORMSTA
       g_curView = *m;
       g_curViewBillboard = billboard;
       g_curViewUsable = !billboard && !isIdentity3x3(*m);
+      if (g_curViewUsable) {
+        g_lastCameraView = *m;
+        g_haveCameraView = true;
+      }
     }
     if (g_logActive && (t == D3DTS_VIEW || t == D3DTS_PROJECTION)) {
       logMatrix(t == D3DTS_VIEW ? "SetTransform VIEW" : "SetTransform PROJECTION", *m);
@@ -400,6 +410,11 @@ HRESULT STDMETHODCALLTYPE hkSetVSConstF(IDirect3DDevice9* self, UINT start, cons
   return oSetVSConstF(self, start, data, count);
 }
 
+HRESULT STDMETHODCALLTYPE hkSetVertexShader(IDirect3DDevice9* self, IDirect3DVertexShader9* vs) {
+  if (!g_internal) g_curVS = vs;
+  return oSetVertexShader(self, vs);
+}
+
 HRESULT STDMETHODCALLTYPE hkDrawPrimitive(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT start, UINT prims) {
   if (g_inWorld && !g_internal) noteWorldDraw();
   if (g_logActive && !g_internal) logDraw(self, "DP", t, prims, 0);
@@ -438,7 +453,17 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
     }
   }
   if (g_logActive && !g_internal) logDraw(self, "DIP", t, prims, nv);
-  return oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
+  HRESULT hr = oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
+  // opaque / alpha-tested skinned models in the world band: maybe a unit, maybe a shadow caster
+  if (g_inWorld && !g_internal && g_casterCb && g_curVS && g_haveCameraView && !g_alphaBlend && g_zWrite &&
+      g_curViewport.MaxZ < 0.97f) {
+    const float root[3] = {g_vsConst[31][3], g_vsConst[32][3], g_vsConst[33][3]};
+    g_internal = true;
+    g_casterCb(self, t, base, minIdx, nv, start, prims, root, g_lastCameraView,
+               reinterpret_cast<const float(*)[4]>(&g_vsConst[2][0]));
+    g_internal = false;
+  }
+  return hr;
 }
 
 HRESULT STDMETHODCALLTYPE hkDrawPrimitiveUP(IDirect3DDevice9* self, D3DPRIMITIVETYPE t, UINT prims, const void* data,
@@ -495,6 +520,7 @@ void hookDevice(IDirect3DDevice9* dev) {
   patchSlot(vtbl, s.SetLight, &hkSetLight, oSetLight);
   patchSlot(vtbl, s.SetRenderState, &hkSetRenderState, oSetRenderState);
   patchSlot(vtbl, s.SetVertexShaderConstantF, &hkSetVSConstF, oSetVSConstF);
+  patchSlot(vtbl, s.SetVertexShader, &hkSetVertexShader, oSetVertexShader);
   patchSlot(vtbl, s.DrawPrimitive, &hkDrawPrimitive, oDrawPrimitive);
   patchSlot(vtbl, s.DrawIndexedPrimitive, &hkDrawIndexedPrimitive, oDrawIndexedPrimitive);
   patchSlot(vtbl, s.DrawPrimitiveUP, &hkDrawPrimitiveUP, oDrawPrimitiveUP);
@@ -518,6 +544,7 @@ void armFrameLog() { g_logArmed = true; }
 bool frameLoggedThisFrame() { return g_loggedThisFrame; }
 
 void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
+void setCasterCallback(CasterCallback cb) { g_casterCb = cb; }
 void setBeforeWaterCallback(BeforeWaterCallback cb) { g_beforeWaterCb = cb; }
 
 void worldBegin() {

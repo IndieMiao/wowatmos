@@ -15,6 +15,11 @@ class Renderer {
   // The first water surface of the frame is about to be drawn: keep the bed depth.
   void captureBed(IDirect3DDevice9* dev);
 
+  // A skinned model was just drawn: if it belongs to a unit, draw it again into
+  // the shadow map from the light.
+  void drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                  UINT prims, const float rootBone[3], const D3DMATRIX& cameraView, const float gameProj[4][4]);
+
   // A water surface was just drawn: draw it again into the water mask.
   void drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
                      UINT prims);
@@ -27,6 +32,7 @@ class Renderer {
 
  private:
   bool initDevice(IDirect3DDevice9* dev);
+  bool prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& cameraView);
   bool ensureTargets(IDirect3DDevice9* dev);
   void releaseDefaultPool();
   void resolveDepth(IDirect3DDevice9* dev);
@@ -50,6 +56,7 @@ class Renderer {
   IDirect3DPixelShader9* m_waterPs = nullptr;
   IDirect3DPixelShader9* m_maskPs = nullptr;
   IDirect3DPixelShader9* m_copyPs = nullptr;
+  IDirect3DPixelShader9* m_shadowPs = nullptr;
   IDirect3DVolumeTexture9* m_noiseTex = nullptr;  // managed pool: survives Reset
   IDirect3DTexture9* m_waterNormals = nullptr;    // managed, mipmapped
   float m_noiseOffset[3] = {0, 0, 0};             // wind drift, in noise texture units
@@ -68,6 +75,22 @@ class Renderer {
   IDirect3DSurface9* m_sceneSurf = nullptr;
   UINT m_maskW = 0, m_maskH = 0;
   unsigned m_maskFrame = ~0u;               // frame the mask was cleared / drawn in
+  // unit shadow map (D3DPOOL_DEFAULT)
+  IDirect3DTexture9* m_shadowTex = nullptr;   // INTZ depth, sampled by the receiver pass
+  IDirect3DSurface9* m_shadowDS = nullptr;
+  IDirect3DSurface9* m_shadowRT = nullptr;    // colour target the API needs alongside (never written)
+  UINT m_shadowSizeCur = 0;
+  unsigned m_shadowPrepFrame = ~0u;          // frame the light setup was made for
+  unsigned m_shadowFrame = ~0u;              // frame the map holds casters of
+  bool m_shadowFrameOk = false;
+  int m_casterCount = 0;
+  float m_lRight[3], m_lUp[3], m_lFwd[3], m_lCenter[3], m_lToward[3];
+  float m_lRange = 40.f, m_lDepth = 100.f;
+  float m_casterProj[4][4] = {};             // c2..c5 for the casters: camera view space -> light clip
+  static constexpr int kMaxUnits = 128;
+  float m_unitView[kMaxUnits][3];
+  float m_unitTol2[kMaxUnits];
+  int m_unitN = 0;
   IDirect3DTexture9* m_bedTex = nullptr;    // R32F depth before the water (river / lake bed)
   IDirect3DSurface9* m_bedSurf = nullptr;
   unsigned m_bedFrame = ~0u;

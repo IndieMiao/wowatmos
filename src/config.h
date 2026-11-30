@@ -69,6 +69,15 @@ struct Config {
   float waterDepthDensity = 0.12f;   // per yard of water: deep water turns to deepColor (0 = off)
   uint32_t waterDeepColor = 0x0B3A44; // 0xRRGGBB colour of deep water
 
+  // [shadow] sun shadows of units only (players, NPCs, creatures, mounts)
+  bool shadowEnabled = true;
+  float shadowStrength = 0.5f;   // 0..1 how dark the shadow gets
+  float shadowRange = 40.f;      // yards around you the shadow map covers
+  int shadowSize = 2048;         // shadow map texels per side
+  float shadowSoftness = 1.5f;   // filter radius in texels
+  float shadowBias = 0.05f;      // yards of slack against self-shadowing speckle
+  int shadowSource = 0;          // 0 = the game's light direction, 1 = the sun / moon in the sky
+
   // [rays] screen-space god rays from the sun
   bool raysEnabled = true;
   float raysIntensity = 0.6f;  // brightness of the shafts

@@ -14,6 +14,7 @@ struct DeviceSlots {
   int SetLight;
   int SetRenderState;
   int SetVertexShaderConstantF;
+  int SetVertexShader;
   int DrawPrimitive;
   int DrawIndexedPrimitive;
   int DrawPrimitiveUP;

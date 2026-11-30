@@ -80,6 +80,14 @@ static const Entry kEntries[] = {
   E("water", "depthDensity", Float, waterDepthDensity, "per yard of water depth: deep water turns to deepColor, shallow stays clear (0 = off)"),
   E("water", "deepColor", Hex, waterDeepColor, "0xRRGGBB colour of deep water"),
 
+  E("shadow", "enabled", Bool, shadowEnabled, "sun shadows of players, NPCs, creatures and mounts (no scenery)"),
+  E("shadow", "strength", Float, shadowStrength, "0..1: how dark the shadows are"),
+  E("shadow", "range", Float, shadowRange, "yards around you that get unit shadows"),
+  E("shadow", "size", Int, shadowSize, "shadow map texels per side (1024 / 2048 / 4096)"),
+  E("shadow", "softness", Float, shadowSoftness, "edge softness, in shadow map texels"),
+  E("shadow", "bias", Float, shadowBias, "yards of slack against speckle on lit surfaces"),
+  E("shadow", "source", Int, shadowSource, "0 = the game's light direction (matches the lighting), 1 = the sun / moon drawn in the sky"),
+
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
   E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),

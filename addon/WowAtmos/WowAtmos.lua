@@ -77,6 +77,17 @@ local GROUPS = {
     },
   },
   {
+    name = "Unit shadows",
+    desc = "Sun shadows of players, NPCs, creatures and mounts (scenery keeps the game's own shading).",
+    checks = { { "shadow.enabled", "Enabled" }, { "shadow.source", "Follow sky sun (off = game light)" } },
+    sliders = {
+      { "shadow.strength",   "Strength",               0,     1,     0.05 },
+      { "shadow.range",      "Range (yards)",          10,    120,   5 },
+      { "shadow.softness",   "Softness (texels)",      0,     6,     0.25 },
+      { "shadow.bias",       "Bias (yards)",           0,     0.5,   0.01 },
+    },
+  },
+  {
     name = "Water",
     desc = "Reflections, ripples and depth tint on water surfaces.",
     checks = { { "water.enabled", "Enabled" } },

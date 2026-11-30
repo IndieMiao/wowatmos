@@ -15,6 +15,7 @@
 #include "water_ps.h"
 #include "mask_ps.h"
 #include "depthcopy_ps.h"
+#include "shadow_ps.h"
 #include "game.h"
 #include "log.h"
 #include "noise.h"
@@ -125,6 +126,10 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_waterPs = nullptr;
     m_maskPs = nullptr;
     m_copyPs = nullptr;
+    m_shadowPs = nullptr;
+    m_shadowTex = nullptr;
+    m_shadowDS = nullptr;
+    m_shadowRT = nullptr;
     m_bedTex = nullptr;
     m_bedSurf = nullptr;
     m_maskTex = nullptr;
@@ -156,6 +161,8 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     return false;
   }
 
+  if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_shadow_ps), &m_shadowPs)))
+    WA_LOG("renderer: CreatePixelShader(shadow) failed, unit shadows off");
   hr = dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_rays_ps), &m_raysPs);
   if (FAILED(hr)) WA_LOG("renderer: CreatePixelShader(rays) failed %08lX, god rays off", hr);
   if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_water_ps), &m_waterPs)) ||
@@ -295,6 +302,11 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
 }
 
 void Renderer::releaseDefaultPool() {
+  safeRelease(m_shadowRT);
+  safeRelease(m_shadowDS);
+  safeRelease(m_shadowTex);
+  m_shadowSizeCur = 0;
+  m_shadowFrame = m_shadowPrepFrame = ~0u;
   safeRelease(m_bedSurf);
   safeRelease(m_bedTex);
   m_bedFrame = ~0u;
@@ -343,6 +355,7 @@ void Renderer::releaseAll() {
   safeRelease(m_waterPs);
   safeRelease(m_maskPs);
   safeRelease(m_copyPs);
+  safeRelease(m_shadowPs);
   safeRelease(m_noiseTex);
   safeRelease(m_waterNormals);
   m_dev = nullptr;
@@ -716,6 +729,171 @@ bool Renderer::sunOnScreen(float uv[2], float& fade) const {
   return fade > 0.f;
 }
 
+// ---------------------------------------------------------------- unit shadows
+// Once per frame, at the first skinned model: the light's frame around the
+// player, the matrix that takes the models' view-space output to the light, and
+// the units in view space to recognise their models by the root bone.
+bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camView) {
+  m_casterCount = 0;
+  if (!g_cfg.enabled || !g_cfg.shadowEnabled || !m_shadowPs || m_failed || dev != m_dev || m_outdoor <= 0.f)
+    return false;
+
+  const float* L = g_cfg.shadowSource == 1 || !m_lightInit ? m_sunDir : m_lightDir;
+  if (L[2] < 0.05f) return false;  // light at / under the horizon
+  game::Vec3 player, cam;
+  if (!game::playerPosition(player) || !game::cameraPosition(cam)) return false;
+
+  // resources
+  UINT size = UINT(g_cfg.shadowSize < 512 ? 512 : (g_cfg.shadowSize > 4096 ? 4096 : g_cfg.shadowSize));
+  if (!m_shadowTex || size != m_shadowSizeCur) {
+    safeRelease(m_shadowRT);
+    safeRelease(m_shadowDS);
+    safeRelease(m_shadowTex);
+    if (FAILED(dev->CreateTexture(size, size, 1, D3DUSAGE_DEPTHSTENCIL, kFmtINTZ, D3DPOOL_DEFAULT, &m_shadowTex,
+                                  nullptr)) ||
+        FAILED(m_shadowTex->GetSurfaceLevel(0, &m_shadowDS)) ||
+        FAILED(dev->CreateRenderTarget(size, size, D3DFMT_R5G6B5, D3DMULTISAMPLE_NONE, 0, FALSE, &m_shadowRT,
+                                       nullptr))) {
+      WA_LOG("renderer: shadow map %u failed, unit shadows off", size);
+      safeRelease(m_shadowRT);
+      safeRelease(m_shadowDS);
+      safeRelease(m_shadowTex);
+      return false;
+    }
+    m_shadowSizeCur = size;
+    WA_LOG("renderer: shadow map %ux%u", size, size);
+  }
+
+  // light basis: forward = the way the light travels
+  for (int i = 0; i < 3; ++i) {
+    m_lToward[i] = L[i];
+    m_lFwd[i] = -L[i];
+  }
+  float up[3] = {0, 0, 1};
+  float r[3] = {m_lFwd[1] * up[2] - m_lFwd[2] * up[1], m_lFwd[2] * up[0] - m_lFwd[0] * up[2],
+                m_lFwd[0] * up[1] - m_lFwd[1] * up[0]};
+  if (r[0] * r[0] + r[1] * r[1] + r[2] * r[2] < 1e-6f) {
+    r[0] = 1;
+    r[1] = r[2] = 0;
+  }
+  normalize3(r);
+  float u[3] = {r[1] * m_lFwd[2] - r[2] * m_lFwd[1], r[2] * m_lFwd[0] - r[0] * m_lFwd[2],
+                r[0] * m_lFwd[1] - r[1] * m_lFwd[0]};
+  normalize3(u);
+  for (int i = 0; i < 3; ++i) {
+    m_lRight[i] = r[i];
+    m_lUp[i] = u[i];
+  }
+  m_lRange = g_cfg.shadowRange > 5.f ? g_cfg.shadowRange : 5.f;
+  m_lDepth = m_lRange * 2.5f;
+
+  // centre on the player, held on whole texels so the edges don't crawl as you move
+  float c[3] = {player.x, player.y, player.z};
+  float texel = 2.f * m_lRange / float(size);
+  float cx = c[0] * r[0] + c[1] * r[1] + c[2] * r[2];
+  float cy = c[0] * u[0] + c[1] * u[1] + c[2] * u[2];
+  float sx = std::floor(cx / texel + 0.5f) * texel - cx;
+  float sy = std::floor(cy / texel + 0.5f) * texel - cy;
+  for (int i = 0; i < 3; ++i) m_lCenter[i] = c[i] + r[i] * sx + u[i] * sy;
+
+  // view space -> light clip. The models output p_view; p_world = cam + M p_view with
+  // M[k][j] = camView.m[k][j] (rotation, row-vector VIEW). Light coords l = Rl (p_world - centre).
+  const float* rows[3] = {m_lRight, m_lUp, m_lFwd};
+  float camRel[3] = {cam.x - m_lCenter[0], cam.y - m_lCenter[1], cam.z - m_lCenter[2]};
+  float A[3][3], b[3];
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j)
+      A[i][j] = rows[i][0] * camView.m[0][j] + rows[i][1] * camView.m[1][j] + rows[i][2] * camView.m[2][j];
+    b[i] = rows[i][0] * camRel[0] + rows[i][1] * camRel[1] + rows[i][2] * camRel[2];
+  }
+  const float sxy = 1.f / m_lRange, sz = 1.f / (2.f * m_lDepth);
+  for (int j = 0; j < 3; ++j) {
+    m_casterProj[0][j] = A[0][j] * sxy;
+    m_casterProj[1][j] = A[1][j] * sxy;
+    m_casterProj[2][j] = A[2][j] * sz;
+    m_casterProj[3][j] = 0.f;
+  }
+  m_casterProj[0][3] = b[0] * sxy;
+  m_casterProj[1][3] = b[1] * sxy;
+  m_casterProj[2][3] = (b[2] + m_lDepth) * sz;
+  m_casterProj[3][3] = 1.f;
+
+  // units near the player, in view space
+  game::UnitInfo units[kMaxUnits];
+  int n = game::listUnits(units, kMaxUnits);
+  m_unitN = 0;
+  const float reach2 = (m_lRange * 1.3f) * (m_lRange * 1.3f);
+  for (int i = 0; i < n; ++i) {
+    float w[3] = {units[i].pos.x - cam.x, units[i].pos.y - cam.y, units[i].pos.z - cam.z};
+    float dx = units[i].pos.x - player.x, dy = units[i].pos.y - player.y;
+    if (dx * dx + dy * dy > reach2) continue;
+    float* v = m_unitView[m_unitN];
+    for (int j = 0; j < 3; ++j) v[j] = w[0] * camView.m[0][j] + w[1] * camView.m[1][j] + w[2] * camView.m[2][j];
+    float tol = 3.f + 2.f * (units[i].radius > 0.f ? units[i].radius : 0.5f);
+    m_unitTol2[m_unitN] = tol * tol;
+    ++m_unitN;
+  }
+  return m_unitN > 0;
+}
+
+void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                          UINT prims, const float root[3], const D3DMATRIX& camView, const float gameProj[4][4]) {
+  if (m_shadowPrepFrame != g_capture.frameId) {
+    m_shadowPrepFrame = g_capture.frameId;
+    m_shadowFrameOk = prepareShadowFrame(dev, camView);
+  }
+  if (!m_shadowFrameOk) return;
+
+  // is it a unit's model? (its root bone sits where a unit stands)
+  bool unit = false;
+  for (int i = 0; i < m_unitN && !unit; ++i) {
+    float dx = root[0] - m_unitView[i][0], dy = root[1] - m_unitView[i][1], dz = root[2] - m_unitView[i][2];
+    unit = dx * dx + dy * dy + dz * dz < m_unitTol2[i];
+  }
+  if (!unit) return;
+
+  IDirect3DSurface9* rt = nullptr;
+  IDirect3DSurface9* ds = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+  dev->GetDepthStencilSurface(&ds);
+  D3DVIEWPORT9 vp;
+  dev->GetViewport(&vp);
+  const D3DRENDERSTATETYPE keep[] = {D3DRS_COLORWRITEENABLE, D3DRS_ZENABLE,          D3DRS_ZWRITEENABLE,
+                                     D3DRS_ZFUNC,            D3DRS_CULLMODE,         D3DRS_ALPHABLENDENABLE,
+                                     D3DRS_FOGENABLE,        D3DRS_SCISSORTESTENABLE, D3DRS_STENCILENABLE};
+  DWORD saved[sizeof keep / sizeof keep[0]];
+  for (size_t i = 0; i < sizeof keep / sizeof keep[0]; ++i) dev->GetRenderState(keep[i], &saved[i]);
+
+  dev->SetRenderTarget(0, m_shadowRT);
+  setDepthStencilRaw(dev, m_shadowDS);
+  D3DVIEWPORT9 svp = {0, 0, m_shadowSizeCur, m_shadowSizeCur, 0.f, 1.f};
+  dev->SetViewport(&svp);
+  if (m_shadowFrame != g_capture.frameId) {
+    m_shadowFrame = g_capture.frameId;
+    dev->Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1.f, 0);
+  }
+  dev->SetVertexShaderConstantF(2, &m_casterProj[0][0], 4);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+  dev->SetRenderState(D3DRS_ZENABLE, TRUE);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+  dev->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+  dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+  dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+  dev->DrawIndexedPrimitive(t, base, minIdx, nv, start, prims);
+
+  dev->SetVertexShaderConstantF(2, &gameProj[0][0], 4);
+  for (size_t i = 0; i < sizeof keep / sizeof keep[0]; ++i) dev->SetRenderState(keep[i], saved[i]);
+  dev->SetRenderTarget(0, rt);
+  setDepthStencilRaw(dev, ds);
+  dev->SetViewport(&vp);
+  rt->Release();
+  if (ds) ds->Release();
+  ++m_casterCount;
+}
+
 void Renderer::captureBed(IDirect3DDevice9* dev) {
   // needs the swap mode (our INTZ is the depth buffer) and last frame's setup
   if (!g_cfg.enabled || !g_cfg.waterEnabled || g_cfg.waterDepthDensity <= 0.f || !m_copyPs || !m_vs ||
@@ -1068,6 +1246,40 @@ void Renderer::drawFog(IDirect3DDevice9* dev) {
   dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
 
   const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
+
+  // unit shadows first, multiplied into the scene (before water and fog)
+  if (!debug && m_shadowPs && m_shadowFrame == g_capture.frameId && m_casterCount > 0) {
+    const float vis = smoothstepf(0.05f, 0.2f, m_lToward[2]) * m_outdoor;
+    const float sc[6][4] = {
+        {m_lRight[0], m_lRight[1], m_lRight[2], 1.f / m_lRange},
+        {m_lUp[0], m_lUp[1], m_lUp[2], 0.f},
+        {m_lFwd[0], m_lFwd[1], m_lFwd[2], 1.f / (2.f * m_lDepth)},
+        {m_lCenter[0], m_lCenter[1], m_lCenter[2], m_lDepth},
+        {(g_cfg.shadowBias + 2.f * m_lRange / float(m_shadowSizeCur)) / (2.f * m_lDepth),
+         clampf(g_cfg.shadowStrength, 0.f, 1.f), g_cfg.shadowSoftness / float(m_shadowSizeCur), vis},
+        {m_lToward[0], m_lToward[1], m_lToward[2], 0.f},
+    };
+    dev->SetPixelShaderConstantF(30, &sc[0][0], 6);
+    dev->SetTexture(7, m_shadowTex);
+    dev->SetSamplerState(7, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(7, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+    dev->SetSamplerState(7, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    dev->SetSamplerState(7, D3DSAMP_ADDRESSU, D3DTADDRESS_BORDER);
+    dev->SetSamplerState(7, D3DSAMP_ADDRESSV, D3DTADDRESS_BORDER);
+    dev->SetSamplerState(7, D3DSAMP_BORDERCOLOR, 0xFFFFFFFF);
+    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
+    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
+    dev->SetPixelShader(m_shadowPs);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    dev->SetPixelShader(m_fogPs);
+    static bool s_logged = false;
+    if (!s_logged) {
+      s_logged = true;
+      WA_LOG("renderer: first unit shadows drawn (%d casters)", m_casterCount);
+    }
+  }
 
   // water first (the fog then covers distant reflections), on the mask drawn this frame
   if (!debug && m_waterPs && m_waterNormals && m_maskFrame == g_capture.frameId && m_sceneSurf) {
