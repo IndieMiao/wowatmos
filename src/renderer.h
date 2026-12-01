@@ -63,7 +63,10 @@ class Renderer {
   bool sunOnScreen(float uv[2], float& fade) const;
   void drawRays(IDirect3DDevice9* dev);
   void drawAo(IDirect3DDevice9* dev);
-  void drawGlow(IDirect3DDevice9* dev);
+  bool glowCapture(IDirect3DDevice9* dev);  // half-size copy of the frame now (targets made on demand)
+  bool glowBuild(IDirect3DDevice9* dev);    // bright pass, downsamples, upsamples from that copy
+  void glowApply(IDirect3DDevice9* dev);    // add the glow over the frame (when grading is off)
+  void drawGrade(IDirect3DDevice9* dev, bool withGlow);
   void onOpaqueDoneAo(IDirect3DDevice9* dev);
   // copies the bound depth (INTZ) into an R32F target of the depth's size
   bool copyDepth(IDirect3DDevice9* dev, IDirect3DTexture9*& tex, IDirect3DSurface9*& surf);
@@ -89,6 +92,10 @@ class Renderer {
   IDirect3DPixelShader9* m_glowDownPs = nullptr;
   IDirect3DPixelShader9* m_glowUpPs = nullptr;
   IDirect3DPixelShader9* m_glowApplyPs = nullptr;
+  IDirect3DPixelShader9* m_gradePs = nullptr;
+  IDirect3DTexture9* m_gradeTex = nullptr;  // full-size copy of the frame for the grading
+  IDirect3DSurface9* m_gradeSurf = nullptr;
+  unsigned m_glowCaptureFrame = ~0u;
   IDirect3DPixelShader9* m_aoBlurPs = nullptr;
   IDirect3DPixelShader9* m_aoApplyPs = nullptr;
   IDirect3DVolumeTexture9* m_noiseTex = nullptr;  // managed pool: survives Reset

@@ -26,7 +26,11 @@ The client must run on DXVK (`d3d9.dll`). Personal project for one client; not t
   a hemisphere ambient from the AO's open direction (sky light on open surfaces, warm bounce from the sunlit
   ground underneath), coloured by the game's own ambient and sun light.
 - **Glow (bloom)**: bright parts of the frame glow into their surroundings - soft-knee threshold, 13-tap
-  downsample chain to 1/64 and tent upsamples (Call of Duty / UE style), with threshold, intensity and radius.
+  downsample chain to 1/64 and tent upsamples (Call of Duty / UE style), with threshold, intensity, radius, a separate sky
+  weight, and optionally taken from the frame before the fog.
+- **Colour grading** of the world (the UI stays as is): exposure, filmic highlight roll-off against blown-out
+  whites, contrast, saturation, white balance; the glow is added inside it before the roll-off. The game's frame
+  is 8 bits per channel (no HDR), so clipped highlights get softer but do not regain detail.
 - **Indoors**: no sky in the frame means indoors; the effects fade out there.
 
 GPU cost at 3440x1440 on an RTX 4070 Ti: roughly 0.4-0.9 ms for fog, rays, water and shadows. Every 10 seconds

@@ -111,6 +111,17 @@ struct Config {
   float glowThreshold = 0.75f;  // 0..1 brightness where the glow starts (soft knee around it)
   float glowIntensity = 0.5f;   // how strong the glow is added
   float glowRadius = 0.6f;      // 0..1 how far it spreads (share of the wide, soft levels)
+  float glowSky = 0.3f;         // 0..1 how much the sky (and sun / moon) may glow
+  bool glowBeforeFog = false;   // take the bright parts from the frame before our fog and haze
+
+  // [grade] colour grading of the world (not the UI), last pass
+  bool gradeEnabled = true;
+  float gradeExposure = 0.f;      // EV: +1 doubles, -1 halves the brightness
+  float gradeHighlights = 0.6f;   // 0..1 filmic roll-off of the highlights (against blown-out whites)
+  float gradeShoulder = 0.65f;    // brightness where the roll-off starts
+  float gradeContrast = 1.0f;     // around mid grey
+  float gradeSaturation = 1.0f;   // 0 = grey, 1 = as is
+  float gradeTemperature = 0.f;   // -1 cool .. +1 warm white balance
 
   // [rays] screen-space god rays from the sun
   bool raysEnabled = true;

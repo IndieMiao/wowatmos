@@ -116,6 +116,17 @@ static const Entry kEntries[] = {
   E("glow", "intensity", Float, glowIntensity, "how strongly the glow is added (0 = off)"),
   E("glow", "radius", Float, glowRadius, "0..1: how far the glow spreads; high = wide and soft, low = tight halo"),
 
+  E("glow", "sky", Float, glowSky, "0..1: how much the sky and the sun / moon may glow (1 = like everything else)"),
+  E("glow", "beforeFog", Bool, glowBeforeFog, "1 = bright parts come from the frame before our fog and haze (the fog does not glow)"),
+
+  E("grade", "enabled", Bool, gradeEnabled, "colour grading of the world (the UI stays as is): exposure, highlights, contrast, saturation, white balance"),
+  E("grade", "exposure", Float, gradeExposure, "EV: +1 doubles, -1 halves the brightness"),
+  E("grade", "highlights", Float, gradeHighlights, "0..1: filmic roll-off of the highlights; higher = softer, less blown-out whites"),
+  E("grade", "shoulder", Float, gradeShoulder, "0.3..0.95: brightness where the roll-off starts"),
+  E("grade", "contrast", Float, gradeContrast, "contrast around mid grey (1 = as is)"),
+  E("grade", "saturation", Float, gradeSaturation, "0 = grey, 1 = as is, >1 = more colourful"),
+  E("grade", "temperature", Float, gradeTemperature, "-1 cool .. +1 warm white balance"),
+
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
   E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),

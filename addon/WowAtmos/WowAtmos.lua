@@ -127,11 +127,25 @@ local GROUPS = {
   {
     name = "Glow",
     desc = "Bloom: bright parts of the frame - sun, bright sky, spell effects, lights - glow into their surroundings. Debug view 9 shows the glow alone.",
-    checks = { { "glow.enabled", "Enabled" } },
+    checks = { { "glow.enabled", "Enabled" }, { "glow.beforeFog", "From the frame before the fog" } },
     sliders = {
       { "glow.threshold", "Threshold",              0,     1,     0.01 },
       { "glow.intensity", "Intensity",              0,     2,     0.05 },
       { "glow.radius",    "Radius",                 0,     1,     0.05 },
+      { "glow.sky",       "Sky glow",               0,     1,     0.05 },
+    },
+  },
+  {
+    name = "Color grading",
+    desc = "Last pass over the world (the UI stays as is). The game's frame has 8 bits per channel (no HDR): the highlight roll-off softens blown-out whites instead of clipping them.",
+    checks = { { "grade.enabled", "Enabled" } },
+    sliders = {
+      { "grade.exposure",    "Exposure (EV)",          -2,    2,     0.05 },
+      { "grade.highlights",  "Highlight roll-off",     0,     1,     0.05 },
+      { "grade.shoulder",    "Roll-off start",         0.3,   0.95,  0.01 },
+      { "grade.contrast",    "Contrast",               0.5,   2,     0.05 },
+      { "grade.saturation",  "Saturation",             0,     2,     0.05 },
+      { "grade.temperature", "Temperature (cool/warm)", -1,   1,     0.05 },
     },
   },
   {
