@@ -106,6 +106,12 @@ struct Config {
   float giSky = 1.3f;           // sky light = the game's ambient colour times this
   float giGroundAlbedo = 0.3f;  // ground bounce = sunlight x sun height x this (+ a little ambient)
 
+  // [glow] bloom: bright parts of the frame glow into their surroundings
+  bool glowEnabled = true;
+  float glowThreshold = 0.75f;  // 0..1 brightness where the glow starts (soft knee around it)
+  float glowIntensity = 0.5f;   // how strong the glow is added
+  float glowRadius = 0.6f;      // 0..1 how far it spreads (share of the wide, soft levels)
+
   // [rays] screen-space god rays from the sun
   bool raysEnabled = true;
   float raysIntensity = 0.6f;  // brightness of the shafts

@@ -25,6 +25,8 @@ The client must run on DXVK (`d3d9.dll`). Personal project for one client; not t
 - **Cheap global illumination** on top of the AO: multi-bounce occlusion (creases keep the surface colour) and
   a hemisphere ambient from the AO's open direction (sky light on open surfaces, warm bounce from the sunlit
   ground underneath), coloured by the game's own ambient and sun light.
+- **Glow (bloom)**: bright parts of the frame glow into their surroundings - soft-knee threshold, 13-tap
+  downsample chain to 1/64 and tent upsamples (Call of Duty / UE style), with threshold, intensity and radius.
 - **Indoors**: no sky in the frame means indoors; the effects fade out there.
 
 GPU cost at 3440x1440 on an RTX 4070 Ti: roughly 0.4-0.9 ms for fog, rays, water and shadows. Every 10 seconds
@@ -58,7 +60,7 @@ The DLL can only be replaced while WoW is closed. Addon-only changes can be copi
 |---|---|
 | F11 | reload wowatmos.ini |
 | Ctrl+F11 | all effects on/off |
-| Shift+F11 | next debug view: 0 off, 1 depth, 2 world grid, 3 fog opacity, 4 sun glow, 5 god rays, 6 water reflection, 7 ambient occlusion, 8 GI gain |
+| Shift+F11 | next debug view: 0 off, 1 depth, 2 world grid, 3 fog opacity, 4 sun glow, 5 god rays, 6 water reflection, 7 ambient occlusion, 8 GI gain, 9 glow |
 | Ctrl+F12 | frame log: every draw of the next frame with its state, matrices, units and shadow-caster decisions, to wowatmos.log |
 | /watmos (or /wowatmos) | settings window: one page per feature, sliders apply at once, Save writes the ini |
 

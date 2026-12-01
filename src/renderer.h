@@ -63,6 +63,7 @@ class Renderer {
   bool sunOnScreen(float uv[2], float& fade) const;
   void drawRays(IDirect3DDevice9* dev);
   void drawAo(IDirect3DDevice9* dev);
+  void drawGlow(IDirect3DDevice9* dev);
   void onOpaqueDoneAo(IDirect3DDevice9* dev);
   // copies the bound depth (INTZ) into an R32F target of the depth's size
   bool copyDepth(IDirect3DDevice9* dev, IDirect3DTexture9*& tex, IDirect3DSurface9*& surf);
@@ -84,6 +85,10 @@ class Renderer {
   IDirect3DPixelShader9* m_restorePs = nullptr;
   IDirect3DPixelShader9* m_shadowPs = nullptr;
   IDirect3DPixelShader9* m_aoPs = nullptr;
+  IDirect3DPixelShader9* m_glowPrePs = nullptr;
+  IDirect3DPixelShader9* m_glowDownPs = nullptr;
+  IDirect3DPixelShader9* m_glowUpPs = nullptr;
+  IDirect3DPixelShader9* m_glowApplyPs = nullptr;
   IDirect3DPixelShader9* m_aoBlurPs = nullptr;
   IDirect3DPixelShader9* m_aoApplyPs = nullptr;
   IDirect3DVolumeTexture9* m_noiseTex = nullptr;  // managed pool: survives Reset
@@ -133,6 +138,14 @@ class Renderer {
   IDirect3DTexture9* m_surfTex = nullptr;   // R32F depth with the water surfaces (for the fog)
   IDirect3DSurface9* m_surfSurf = nullptr;
   unsigned m_surfFrame = ~0u;
+  static constexpr int kGlowLevels = 6;    // 1/2 .. 1/64 of the frame
+  IDirect3DTexture9* m_glowCopyTex = nullptr;  // half-size copy of the frame
+  IDirect3DSurface9* m_glowCopySurf = nullptr;
+  IDirect3DTexture9* m_glowDown[kGlowLevels] = {};  // bright pass (0) and its downsamples
+  IDirect3DSurface9* m_glowDownSurf[kGlowLevels] = {};
+  IDirect3DTexture9* m_glowUp[kGlowLevels] = {};    // upsample chain (0 = result)
+  IDirect3DSurface9* m_glowUpSurf[kGlowLevels] = {};
+  UINT m_glowW[kGlowLevels] = {}, m_glowH[kGlowLevels] = {};
   IDirect3DTexture9* m_aoTex[2] = {};      // half-size AO (r) + view depth (g), ping-pong
   IDirect3DSurface9* m_aoSurf[2] = {};
   IDirect3DTexture9* m_aoSceneTex = nullptr;  // copy of the scene for the GI apply pass

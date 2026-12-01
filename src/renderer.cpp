@@ -18,6 +18,10 @@
 #include "depthcopy_ps.h"
 #include "depthrestore_ps.h"
 #include "shadow_ps.h"
+#include "glowpre_ps.h"
+#include "glowdown_ps.h"
+#include "glowup_ps.h"
+#include "glowapply_ps.h"
 #include "ao_ps.h"
 #include "aoblur_ps.h"
 #include "aoapply_ps.h"
@@ -137,6 +141,13 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_surfSurf = nullptr;
     m_shadowPs = nullptr;
     m_aoPs = m_aoBlurPs = m_aoApplyPs = nullptr;
+    m_glowPrePs = m_glowDownPs = m_glowUpPs = m_glowApplyPs = nullptr;
+    m_glowCopyTex = nullptr;
+    m_glowCopySurf = nullptr;
+    for (int i = 0; i < kGlowLevels; ++i) {
+      m_glowDown[i] = m_glowUp[i] = nullptr;
+      m_glowDownSurf[i] = m_glowUpSurf[i] = nullptr;
+    }
     m_aoTex[0] = m_aoTex[1] = nullptr;
     m_aoSurf[0] = m_aoSurf[1] = nullptr;
     m_aoSceneTex = nullptr;
@@ -202,6 +213,17 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
 
   if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_depthrestore_ps), &m_restorePs)))
     WA_LOG("renderer: depth restore shader failed, names over water may hide");
+
+  if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_glowpre_ps), &m_glowPrePs)) ||
+      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_glowdown_ps), &m_glowDownPs)) ||
+      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_glowup_ps), &m_glowUpPs)) ||
+      FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_glowapply_ps), &m_glowApplyPs))) {
+    WA_LOG("renderer: glow shaders failed, glow off");
+    safeRelease(m_glowPrePs);
+    safeRelease(m_glowDownPs);
+    safeRelease(m_glowUpPs);
+    safeRelease(m_glowApplyPs);
+  }
 
   // 64^3 tileable value noise for the fog patches (L8, managed: survives Reset)
   {
@@ -322,6 +344,15 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
 }
 
 void Renderer::releaseDefaultPool() {
+  safeRelease(m_glowCopySurf);
+  safeRelease(m_glowCopyTex);
+  for (int i = 0; i < kGlowLevels; ++i) {
+    safeRelease(m_glowDownSurf[i]);
+    safeRelease(m_glowDown[i]);
+    safeRelease(m_glowUpSurf[i]);
+    safeRelease(m_glowUp[i]);
+    m_glowW[i] = m_glowH[i] = 0;
+  }
   for (int i = 0; i < 2; ++i) {
     safeRelease(m_aoSurf[i]);
     safeRelease(m_aoTex[i]);
@@ -387,6 +418,10 @@ void Renderer::releaseAll() {
   safeRelease(m_aoPs);
   safeRelease(m_aoBlurPs);
   safeRelease(m_aoApplyPs);
+  safeRelease(m_glowPrePs);
+  safeRelease(m_glowDownPs);
+  safeRelease(m_glowUpPs);
+  safeRelease(m_glowApplyPs);
   safeRelease(m_noiseTex);
   safeRelease(m_waterNormals);
   m_dev = nullptr;
@@ -1079,6 +1114,172 @@ void Renderer::captureBed(IDirect3DDevice9* dev) {
   m_stateBlock->Apply();
   rt->Release();
   m_bedFrame = g_capture.frameId;
+}
+
+// ---------------------------------------------------------------- glow
+// Bloom at the end of the frame (after the fog, before the UI): bright pass at
+// half size -> 13-tap downsamples to 1/64 -> tent upsamples blended by the
+// radius (scatter) -> added over the frame.
+void Renderer::drawGlow(IDirect3DDevice9* dev) {
+  if (!g_cfg.glowEnabled || g_cfg.glowIntensity <= 0.f || !m_glowPrePs || !m_glowDownPs || !m_glowUpPs ||
+      !m_glowApplyPs || !m_vs)
+    return;
+  IDirect3DSurface9* rt = nullptr;
+  if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
+  D3DSURFACE_DESC rd{};
+  rt->GetDesc(&rd);
+
+  // targets: sizes follow the frame
+  UINT w0 = (rd.Width + 1) / 2, h0 = (rd.Height + 1) / 2;
+  if (!m_glowCopyTex || m_glowW[0] != w0 || m_glowH[0] != h0) {
+    safeRelease(m_glowCopySurf);
+    safeRelease(m_glowCopyTex);
+    for (int i = 0; i < kGlowLevels; ++i) {
+      safeRelease(m_glowDownSurf[i]);
+      safeRelease(m_glowDown[i]);
+      safeRelease(m_glowUpSurf[i]);
+      safeRelease(m_glowUp[i]);
+    }
+    bool ok = SUCCEEDED(dev->CreateTexture(w0, h0, 1, D3DUSAGE_RENDERTARGET, rd.Format, D3DPOOL_DEFAULT,
+                                           &m_glowCopyTex, nullptr)) &&
+              SUCCEEDED(m_glowCopyTex->GetSurfaceLevel(0, &m_glowCopySurf));
+    UINT w = w0, h = h0;
+    for (int i = 0; i < kGlowLevels && ok; ++i) {
+      m_glowW[i] = w;
+      m_glowH[i] = h;
+      ok = SUCCEEDED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT,
+                                        &m_glowDown[i], nullptr)) &&
+           SUCCEEDED(m_glowDown[i]->GetSurfaceLevel(0, &m_glowDownSurf[i])) &&
+           SUCCEEDED(dev->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT,
+                                        &m_glowUp[i], nullptr)) &&
+           SUCCEEDED(m_glowUp[i]->GetSurfaceLevel(0, &m_glowUpSurf[i]));
+      w = w > 3 ? (w + 1) / 2 : 2;
+      h = h > 3 ? (h + 1) / 2 : 2;
+    }
+    if (!ok) {
+      WA_LOG("renderer: glow targets failed, glow off");
+      safeRelease(m_glowCopySurf);
+      safeRelease(m_glowCopyTex);
+      for (int i = 0; i < kGlowLevels; ++i) {
+        safeRelease(m_glowDownSurf[i]);
+        safeRelease(m_glowDown[i]);
+        safeRelease(m_glowUpSurf[i]);
+        safeRelease(m_glowUp[i]);
+        m_glowW[i] = m_glowH[i] = 0;
+      }
+      safeRelease(m_glowPrePs);
+      rt->Release();
+      return;
+    }
+    WA_LOG("renderer: glow targets %ux%u .. %ux%u", m_glowW[0], m_glowH[0], m_glowW[kGlowLevels - 1],
+           m_glowH[kGlowLevels - 1]);
+  }
+  if (FAILED(dev->StretchRect(rt, nullptr, m_glowCopySurf, nullptr, D3DTEXF_LINEAR))) {
+    rt->Release();
+    return;
+  }
+
+  dev->SetVertexShader(m_vs);
+  dev->SetFVF(D3DFVF_XYZ);
+  dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+  dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+  dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+  dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+  dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+  dev->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+  for (DWORD s = 0; s < 2; ++s) {
+    dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    dev->SetSamplerState(s, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+    dev->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    dev->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    dev->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, FALSE);
+  }
+  const float quad[4][3] = {{-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, -1.f, 0.f}, {1.f, 1.f, 0.f}};
+  auto target = [&](IDirect3DSurface9* s, UINT w, UINT h) {
+    dev->SetRenderTarget(0, s);
+    D3DVIEWPORT9 vp = {0, 0, w, h, 0.f, 1.f};
+    dev->SetViewport(&vp);
+    const float hp[4] = {-1.f / float(w), 1.f / float(h), 0.f, 0.f};
+    dev->SetVertexShaderConstantF(0, hp, 1);
+  };
+
+  // 1: bright pass (names left out through the mask's green channel)
+  const float thr = clampf(g_cfg.glowThreshold, 0.f, 1.f);
+  const bool haveMask = m_maskFrame == g_capture.frameId && m_maskTex;
+  target(m_glowDownSurf[0], m_glowW[0], m_glowH[0]);
+  const float pc[2][4] = {{thr, (thr > 0.01f ? thr : 0.01f) * 0.5f, 1.f / float(m_glowW[0]), 1.f / float(m_glowH[0])},
+                          {haveMask ? 1.f : 0.f, 0.f, 0.f, 0.f}};
+  dev->SetPixelShader(m_glowPrePs);
+  dev->SetPixelShaderConstantF(0, &pc[0][0], 2);
+  dev->SetTexture(0, m_glowCopyTex);
+  dev->SetTexture(4, haveMask ? m_maskTex : nullptr);
+  dev->SetSamplerState(4, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+  dev->SetSamplerState(4, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+  dev->SetSamplerState(4, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+  dev->SetSamplerState(4, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  dev->SetTexture(4, nullptr);
+
+  // 2: downsamples
+  dev->SetPixelShader(m_glowDownPs);
+  for (int i = 1; i < kGlowLevels; ++i) {
+    target(m_glowDownSurf[i], m_glowW[i], m_glowH[i]);
+    const float dc[4] = {1.f / float(m_glowW[i - 1]), 1.f / float(m_glowH[i - 1]), 1.f / float(m_glowW[i]),
+                         1.f / float(m_glowH[i])};
+    dev->SetPixelShaderConstantF(0, dc, 1);
+    dev->SetTexture(0, m_glowDown[i - 1]);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  }
+
+  // 3: upsamples, blended by the radius (scatter)
+  const float scatter = clampf(g_cfg.glowRadius, 0.f, 1.f) * 0.95f;
+  dev->SetPixelShader(m_glowUpPs);
+  for (int i = kGlowLevels - 2; i >= 0; --i) {
+    target(m_glowUpSurf[i], m_glowW[i], m_glowH[i]);
+    IDirect3DTexture9* smaller = i == kGlowLevels - 2 ? m_glowDown[kGlowLevels - 1] : m_glowUp[i + 1];
+    const float uc[2][4] = {{1.f / float(m_glowW[i + 1]), 1.f / float(m_glowH[i + 1]), 1.f / float(m_glowW[i]),
+                             1.f / float(m_glowH[i])},
+                            {scatter, 0.f, 0.f, 0.f}};
+    dev->SetPixelShaderConstantF(0, &uc[0][0], 2);
+    dev->SetTexture(0, smaller);
+    dev->SetTexture(1, m_glowDown[i]);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  }
+  dev->SetTexture(1, nullptr);
+
+  // 4: added over the frame (debug view 9: alone)
+  const bool debug = g_cfg.debugView == 9;
+  const WorldCapture& c = g_capture;
+  D3DVIEWPORT9 vp = c.viewport;
+  if (!c.haveViewport || vp.Width == 0) vp = {0, 0, rd.Width, rd.Height, 0.f, 1.f};
+  dev->SetRenderTarget(0, rt);
+  dev->SetViewport(&vp);
+  const float hp[4] = {-1.f / float(vp.Width), 1.f / float(vp.Height), 0.f, 0.f};
+  dev->SetVertexShaderConstantF(0, hp, 1);
+  const float ac[2][4] = {{1.f / float(m_glowW[0]), 1.f / float(m_glowH[0]), 1.f / float(rd.Width), 1.f / float(rd.Height)},
+                          {debug ? 1.f : g_cfg.glowIntensity, 0.f, 0.f, 0.f}};
+  dev->SetPixelShader(m_glowApplyPs);
+  dev->SetPixelShaderConstantF(0, &ac[0][0], 2);
+  dev->SetTexture(0, m_glowUp[0]);
+  dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN |
+                                                  D3DCOLORWRITEENABLE_BLUE);
+  if (!debug) {
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+    dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+  }
+  dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+  dev->SetTexture(0, nullptr);
+  rt->Release();
 }
 
 // ---------------------------------------------------------------- ambient occlusion
@@ -1939,7 +2140,9 @@ void Renderer::render(IDirect3DDevice9* dev) {
     }
     drawRays(dev);
     // shadows / water normally ran mid-frame; what did not run yet runs here
-    if (g_cfg.debugView != 7 && g_cfg.debugView != 8) drawFog(dev, kPassShadow | kPassWater | kPassFog);
+    if (g_cfg.debugView != 7 && g_cfg.debugView != 8 && g_cfg.debugView != 9)
+      drawFog(dev, kPassShadow | kPassWater | kPassFog);
+    drawGlow(dev);
     setDepthStencilRaw(dev, ds);
     if (ds) ds->Release();
   }

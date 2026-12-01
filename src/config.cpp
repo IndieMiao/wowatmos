@@ -111,6 +111,11 @@ static const Entry kEntries[] = {
   E("gi", "sky", Float, giSky, "sky light = the game's ambient colour times this"),
   E("gi", "groundAlbedo", Float, giGroundAlbedo, "brightness of the ground the sun bounces from (warm light from below)"),
 
+  E("glow", "enabled", Bool, glowEnabled, "bloom: bright parts of the frame (sun, sky, spell effects, lights) glow into their surroundings"),
+  E("glow", "threshold", Float, glowThreshold, "0..1: brightness where the glow starts (soft knee around it); lower = more of the frame glows"),
+  E("glow", "intensity", Float, glowIntensity, "how strongly the glow is added (0 = off)"),
+  E("glow", "radius", Float, glowRadius, "0..1: how far the glow spreads; high = wide and soft, low = tight halo"),
+
   E("rays", "enabled", Bool, raysEnabled, "god rays: light shafts from the sun past mountains, trees and buildings"),
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
   E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),
@@ -122,7 +127,7 @@ static const Entry kEntries[] = {
   E("sun", "elevation", Float, sunElevation, "degrees, for source = 1"),
   E("sun", "smooth", Float, sunSmooth, "seconds the sun direction takes to follow a change"),
 
-  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow, 5 god rays (with the sun marked), 6 water reflection (red = no hit), 7 ambient occlusion only, 8 GI gain (grey = none, lighter = added light)"),
+  E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow, 5 god rays (with the sun marked), 6 water reflection (red = no hit), 7 ambient occlusion only, 8 GI gain (grey = none, lighter = added light), 9 glow only"),
   E("debug", "timing", Bool, timing, "1 = log the GPU time of the passes every 10 seconds"),
 };
 #undef E

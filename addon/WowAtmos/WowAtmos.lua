@@ -125,6 +125,16 @@ local GROUPS = {
     },
   },
   {
+    name = "Glow",
+    desc = "Bloom: bright parts of the frame - sun, bright sky, spell effects, lights - glow into their surroundings. Debug view 9 shows the glow alone.",
+    checks = { { "glow.enabled", "Enabled" } },
+    sliders = {
+      { "glow.threshold", "Threshold",              0,     1,     0.01 },
+      { "glow.intensity", "Intensity",              0,     2,     0.05 },
+      { "glow.radius",    "Radius",                 0,     1,     0.05 },
+    },
+  },
+  {
     name = "Water",
     desc = "Reflections, ripples and depth tint on water surfaces.",
     checks = { { "water.enabled", "Enabled" } },
