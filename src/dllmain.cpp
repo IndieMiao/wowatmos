@@ -104,6 +104,20 @@ int __fastcall hkRenderWorld(void* self, void* /*edx*/) {
     wa::lua::ensureRegistered(g_dir + "wowatmos.ini");
   }
 
+  // Login, character select and loading screens draw their 3D scenes through
+  // RenderWorld too: no player there, so no effects (they hazed and glowed).
+  {
+    wa::game::Vec3 player;
+    if (!wa::game::playerPosition(player)) {
+      static bool s_logged = false;
+      if (!s_logged) {
+        s_logged = true;
+        WA_LOG("no player in the world (login / character select): effects off until there is one");
+      }
+      return oRenderWorld(self);
+    }
+  }
+
   wa::worldBegin();
   wa::g_inWorld = true;
   int result = oRenderWorld(self);
