@@ -173,6 +173,7 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_stateBlock = nullptr;
     m_timePasses = TimerRing{};
     m_timeAo = TimerRing{};
+    m_timeWater = TimerRing{};
   }
   m_dev = dev;
   m_failed = false;
@@ -342,10 +343,11 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
     }
   }
 
-  if (!createTimer(dev, m_timePasses) || !createTimer(dev, m_timeAo)) {
+  if (!createTimer(dev, m_timePasses) || !createTimer(dev, m_timeAo) || !createTimer(dev, m_timeWater)) {
     WA_LOG("renderer: timestamp queries unavailable, GPU timing off");
     releaseTimer(m_timePasses);
     releaseTimer(m_timeAo);
+    releaseTimer(m_timeWater);
   }
   return true;
 }
@@ -411,6 +413,7 @@ void Renderer::releaseDefaultPool() {
   safeRelease(m_stateBlock);
   releaseTimer(m_timePasses);
   releaseTimer(m_timeAo);
+  releaseTimer(m_timeWater);
   m_depthW = m_depthH = 0;
 }
 
@@ -1712,6 +1715,10 @@ void Renderer::replayIntoMask(IDirect3DDevice9* dev, IDirect3DSurface9* rt, IDir
 
 void Renderer::drawWaterMask(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
                              UINT start, UINT prims) {
+  // The water mask now comes from the depth (bed vs surface, see water_ps):
+  // redrawing every water chunk into a mask meant two render target switches
+  // per chunk (461 chunks on an open sea) and cost tens of frames per second.
+  return;
   if (!g_cfg.enabled || !g_cfg.waterEnabled || !m_maskPs || m_failed || dev != m_dev) return;
   IDirect3DSurface9* rt = nullptr;
   if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
@@ -1754,8 +1761,13 @@ void Renderer::midFramePasses(IDirect3DDevice9* dev, int passes) {
 
 void Renderer::onWaterDone(IDirect3DDevice9* dev) {
   if (m_waterPassFrame == g_capture.frameId) return;
+  const double t0 = nowSeconds();
+  timerBegin(m_timeWater);
   midFramePasses(dev, kPassWater);
   restoreDepthAfterWater(dev);
+  timerEnd(m_timeWater);
+  m_timeWater.cpuMsSum += (nowSeconds() - t0) * 1000.0;
+  ++m_timeWater.cpuSamples;
 }
 
 bool Renderer::copyDepth(IDirect3DDevice9* dev, IDirect3DTexture9*& tex, IDirect3DSurface9*& surf) {
@@ -2137,13 +2149,18 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   // water first (the fog then covers distant reflections), on the mask drawn this frame
   if ((passes & kPassWater) && m_waterPassFrame != g_capture.frameId) m_waterPassFrame = g_capture.frameId;
   else passes &= ~kPassWater;
-  if ((passes & kPassWater) && !debug && m_waterPs && m_waterNormals && m_maskFrame == g_capture.frameId &&
-      m_sceneSurf) {
+  bool sceneCopied = false;
+  if ((passes & kPassWater) && !debug && m_waterPs && m_waterNormals && m_bedFrame == g_capture.frameId &&
+      m_bedTex) {
     IDirect3DSurface9* rt = nullptr;
     if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt) {
-      dev->StretchRect(rt, nullptr, m_sceneSurf, nullptr, D3DTEXF_NONE);
+      if (beginMask(dev, rt) && m_sceneSurf &&
+          SUCCEEDED(dev->StretchRect(rt, nullptr, m_sceneSurf, nullptr, D3DTEXF_NONE)))
+        sceneCopied = true;
       rt->Release();
     }
+  }
+  if (sceneCopied) {
     // two normal map layers scrolling in different directions (texture units, wrapped)
     double s = m_time * g_cfg.waterRippleSpeed;
     auto wrap = [](double v) { return float(v - std::floor(v)); };
@@ -2164,7 +2181,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
         {glint[0], glint[1], glint[2], smoothstepf(-0.05f, 0.15f, glint[2])},
     };
     dev->SetPixelShaderConstantF(24, &wc[0][0], 6);
-    dev->SetTexture(6, haveBed ? m_bedTex : nullptr);
+    dev->SetTexture(6, m_bedTex);  // also tells water from the rest (bed vs surface depth)
     dev->SetSamplerState(6, D3DSAMP_MINFILTER, D3DTEXF_POINT);
     dev->SetSamplerState(6, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
     dev->SetSamplerState(6, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
@@ -2211,13 +2228,18 @@ void Renderer::render(IDirect3DDevice9* dev) {
 
   timerCollect(m_timePasses);
   timerCollect(m_timeAo);
+  timerCollect(m_timeWater);
   if (g_cfg.timing && t >= m_timingLogAt) {
     TimerRing& p = m_timePasses;
     TimerRing& a = m_timeAo;
+    TimerRing& wt = m_timeWater;
     if (p.gpuSamples || p.cpuSamples || a.gpuSamples) {
       const double pg = p.gpuSamples ? p.gpuMsSum / p.gpuSamples : 0.0;
       const double ag = a.gpuSamples ? a.gpuMsSum / a.gpuSamples : 0.0;
       const int frames = p.cpuSamples > 0 ? p.cpuSamples : 1;
+      const double wg = wt.gpuSamples ? wt.gpuMsSum / wt.gpuSamples : 0.0;
+      WA_LOG("timing: water pass gpu %.3f ms (%d samples), cpu %.3f ms (%d frames with water)", wg, wt.gpuSamples,
+             wt.cpuSamples ? wt.cpuMsSum / wt.cpuSamples : 0.0, wt.cpuSamples);
       WA_LOG("timing: gpu %.3f ms/frame = passes %.3f (%d samples) + ao %.3f (%d samples); cpu passes %.3f, ao %.3f "
              "ms/frame; shadow casters %.1f/frame (%s), cpu %.3f ms/frame",
              pg + ag, pg, p.gpuSamples, ag, a.gpuSamples, p.cpuSamples ? p.cpuMsSum / p.cpuSamples : 0.0,
@@ -2226,7 +2248,7 @@ void Renderer::render(IDirect3DDevice9* dev) {
     }
     m_casterTotal = 0;
     m_casterCpuMs = 0.0;
-    for (TimerRing* r : {&p, &a}) {
+    for (TimerRing* r : {&p, &a, &wt}) {
       r->gpuMsSum = r->cpuMsSum = 0.0;
       r->gpuSamples = r->cpuSamples = 0;
     }

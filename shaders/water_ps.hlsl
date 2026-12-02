@@ -20,6 +20,12 @@ sampler2D s_bed : register(s6);      // depth before the water was drawn (R32F)
 
 #define SSR_STEPS 32
 
+// Water pixels: the game's water draws (made to write depth) moved the depth
+// forward from the depth saved before them. No per-chunk mask redraw needed.
+bool isWater(float2 uv) {
+  return tex2Dlod(s_bed, float4(uv, 0, 0)).r - tex2Dlod(s_depth, float4(uv, 0, 0)).r > 0.0;
+}
+
 float2 viewToUv(float3 v) {
   float4 pb = c_band[1];
   float2 ndc = float2(pb.x * v.x / v.z + pb.z, pb.y * v.y / v.z + pb.w);
@@ -60,7 +66,7 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float3 n1 = tex2Dgrad(s_normals, wuv + c_water2.xy, dx, dy).xyz * 2.0 - 1.0;
   float3 n2 = tex2Dgrad(s_normals, wuv * 2.7 + c_water2.zw, dx * 2.7, dy * 2.7).xyz * 2.0 - 1.0;
 
-  if (!surface || tex2Dlod(s_mask, float4(uv, 0, 0)).r < 0.5) return float4(0, 0, 0, 0);
+  if (!surface || !isWater(uv)) return float4(0, 0, 0, 0);
 
   float dist = length(rel);
   float3 V = -rel / max(dist, 1e-4);  // toward the eye
@@ -108,7 +114,7 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
     if (any(quv < 0.0) || any(quv > 1.0)) break;
     float sz = sceneViewZ(quv);
     // behind a surface that is not water itself
-    if (q.z > sz + 0.05 && tex2Dlod(s_mask, float4(quv, 0, 0)).r < 0.5) {
+    if (q.z > sz + 0.05 && !isWater(quv)) {
       float lo = prevD, hi = d;
       [unroll] for (int k = 0; k < 4; ++k) {
         float mid = 0.5 * (lo + hi);

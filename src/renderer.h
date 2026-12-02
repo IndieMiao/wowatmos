@@ -194,6 +194,7 @@ class Renderer {
   };
   TimerRing m_timePasses;
   TimerRing m_timeAo;
+  TimerRing m_timeWater;
   bool createTimer(IDirect3DDevice9* dev, TimerRing& r);
   static void releaseTimer(TimerRing& r);
   static void timerBegin(TimerRing& r);
