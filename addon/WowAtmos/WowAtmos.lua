@@ -25,7 +25,7 @@ local GROUPS = {
     desc = "Fog lying on the ground, thinning with height. Its base follows the ground under you.",
     checks = { { "fog.enabled", "Enabled" } },
     sliders = {
-      { "fog.density",       "Density",                 0,     0.02,  0.0002 },
+      { "fog.density",       "Density",                 0,     0.004, 0.00002 },
       { "fog.falloff",       "Height falloff",          0.002, 0.3,   0.002 },
       { "fog.heightOffset",  "Height (yards)",          -50,   100,   1 },
       { "fog.belowBase",     "Floor (yards below)",     0,     100,   1 },
@@ -40,7 +40,7 @@ local GROUPS = {
     name = "Distance haze",
     desc = "A second, thin layer that barely thins with height: it builds up with distance on far terrain.",
     sliders = {
-      { "fog2.density",      "Density",                 0,     0.01,  0.0001 },
+      { "fog2.density",      "Density",                 0,     0.002, 0.00001 },
       { "fog2.falloff",      "Height falloff",          0,     0.05,  0.0005 },
       { "fog2.heightOffset", "Height (yards)",          -100,  300,   5 },
     },
@@ -197,7 +197,8 @@ local function Format(v, step)
   if step >= 1 then return string.format("%d", v) end
   if step >= 0.01 then return string.format("%.2f", v) end
   if step >= 0.001 then return string.format("%.3f", v) end
-  return string.format("%.4f", v)
+  if step >= 0.0001 then return string.format("%.4f", v) end
+  return string.format("%.5f", v)
 end
 
 local function Snap(v, step)
