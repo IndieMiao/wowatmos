@@ -68,6 +68,8 @@ struct Config {
   float waterHighlightRipple = 0.3f; // 0..1 share of the ripples the highlight sees: smaller = narrower sun path
   float waterDepthDensity = 0.12f;   // per yard of water: deep water turns to deepColor (0 = off)
   uint32_t waterDeepColor = 0x0B3A44; // 0xRRGGBB colour of deep water
+  float waterReflectivity = 0.05f;   // reflection looking straight down (Fresnel F0; real water 0.02)
+  float waterDeepFade = 0.5f;        // 0..1 how far deep water takes the haze colour with distance
 
   // [shadow] sun shadows of units only (players, NPCs, creatures, mounts)
   bool shadowEnabled = true;
@@ -91,6 +93,8 @@ struct Config {
   float hazeDesaturate = 0.25f;        // 0..1 how far the far haze turns grey
   float hazeHorizonSky = 1.f;          // 0..1 strength of the horizon band in the sky
   float hazeHorizonWidth = 8.f;        // degrees above the horizon where the band has faded to 1/e
+  float hazeHorizonGround = 1.f;       // 0..1 the horizon band also on far ground and water (no hard line where they end)
+  float hazeGroundDistance = 800.f;    // yards where far ground / water near the horizon has fully joined the band
 
   // [ao] ground-truth ambient occlusion (GTAO), half resolution
   bool aoEnabled = true;

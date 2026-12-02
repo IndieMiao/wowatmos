@@ -99,6 +99,8 @@ local GROUPS = {
       { "haze.desaturate",        "Far haze greying",       0,     1,     0.05 },
       { "haze.horizonSky",        "Horizon band in sky",    0,     1,     0.05 },
       { "haze.horizonWidth",      "Horizon band (degrees)", 1,     40,    0.5 },
+      { "haze.horizonGround",     "Band on far ground/water", 0,   1,     0.05 },
+      { "haze.groundDistance",    "Band full at (yards)",   100,   2000,  50 },
     },
   },
   {
@@ -158,6 +160,8 @@ local GROUPS = {
       { "water.rippleSize",   "Ripple size (yards)",    0.5,   20,    0.5 },
       { "water.rippleSpeed",  "Ripple speed",           0,     1,     0.01 },
       { "water.depthDensity", "Underwater depth fog",   0,     1,     0.01 },
+      { "water.reflectivity", "Reflectivity (look down)", 0,   0.5,   0.01 },
+      { "water.deepFade",     "Deep water haze (far)",  0,     1,     0.05 },
       { "water.ssrDistance",  "Reflection distance",    20,    400,   10 },
     },
   },

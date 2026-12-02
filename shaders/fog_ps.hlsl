@@ -136,8 +136,14 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float far = sky ? 1.0 : saturate(dist / c_haze.w);
   far = far * (2.0 - far);
   if (sky) {
-    float band = exp(-max(dir.z, 0.0) * c_haze.y) * c_fog2.w;
-    opacity = max(opacity, band);
+    opacity = max(opacity, horizonBand(dir));
+  } else {
+    // far ground and water near the horizon join the band, so where they end
+    // (water stops being drawn ~900 yards out) they meet the sky without a line
+    float g = saturate(dist * c_hazeGround.y);
+    // (both sides of the horizon: looking down at nearer ground is not "at the horizon")
+    float band = exp(-abs(dir.z) * c_haze.y) * c_fog2.w;
+    opacity = max(opacity, band * g * g * (3.0 - 2.0 * g) * c_hazeGround.x);
   }
 
   // inscattered light: the sky's light (the game's fog colour) plus the sun's,

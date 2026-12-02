@@ -11,7 +11,7 @@ float4 c_water0 : register(c24);  // highlight strength, shininess, reflection s
 float4 c_water1 : register(c25);  // normal map repeats per yard, highlight ripple share, SSR distance (yards), depth fog per yard
 float4 c_water2 : register(c26);  // scroll offsets: layer 1 xy, layer 2 xy
 float4 c_water3 : register(c27);  // deep water colour rgb, bed depth available
-float4 c_water4 : register(c28);  // highlight Fresnel: amount, power, boost at grazing angles
+float4 c_water4 : register(c28);  // highlight Fresnel: amount, power, boost at grazing angles; reflectivity (F0)
 float4 c_glint : register(c29);   // direction toward the light the glints reflect, its visibility
 
 sampler2D s_scene : register(s3);    // copy of the frame before this pass
@@ -92,7 +92,7 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   R.z = max(R.z, 0.02);
   R = normalize(R);
   float cosT = saturate(dot(Nr, V));
-  float F = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
+  float F = c_water4.w + (1.0 - c_water4.w) * pow(1.0 - cosT, 5.0);
 
   float3 rv = worldToView(R);
   float jitter = frac(52.9829189 * frac(dot(vpos, float2(0.06711056, 0.00583715))));
@@ -128,13 +128,23 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
     }
     prevD = d;
   }
-  refl = lerp(c_fogColor.rgb, refl, hit);
-  float r = F * c_water0.z * lerp(0.5, 1.0, hit);
+  // A ray that meets nothing on screen goes to the sky: take the sky in that
+  // direction where it is on screen, and the horizon haze as the ray nears
+  // the horizon (the far sea reflects the bright band, like the sky above it).
+  float3 Rw = R;
+  float3 skyCol = farHazeColor();
+  float2 suv = viewToUv(viewPos + rv * 5000.0);
+  if (all(suv > 0.0) && all(suv < 1.0) && sceneViewZ(suv) > 1e5)
+    skyCol = lerp(tex2Dlod(s_scene, float4(suv, 0, 0)).rgb, skyCol, horizonBand(Rw));
+  refl = lerp(skyCol, refl, hit);
+  float r = F * c_water0.z;
 
   // debug view 6: the reflection alone on the water; red = no hit (fog colour fallback)
   if (c_misc.x > 5.5 && c_misc.x < 6.5) return float4(lerp(float3(0.6, 0.0, 0.0), refl, hit), 1.0);
 
   float a = 1.0 - T * (1.0 - r);
-  float3 rgb = c_water3.rgb * ((1.0 - T) * (1.0 - r)) + refl * r + highlight;
+  // deep water takes the haze colour with distance (no dark sea under a bright horizon)
+  float3 deep = lerp(c_water3.rgb, farHazeColor(), saturate(dist / c_haze.w) * c_waterHaze.x);
+  float3 rgb = deep * ((1.0 - T) * (1.0 - r)) + refl * r + highlight;
   return float4(rgb, a);
 }

@@ -79,6 +79,8 @@ static const Entry kEntries[] = {
   E("water", "highlightRipple", Float, waterHighlightRipple, "0..1: how much the ripples spread the sun highlight; smaller = narrower sun path"),
   E("water", "depthDensity", Float, waterDepthDensity, "per yard of water depth: deep water turns to deepColor, shallow stays clear (0 = off)"),
   E("water", "deepColor", Hex, waterDeepColor, "0xRRGGBB colour of deep water"),
+  E("water", "reflectivity", Float, waterReflectivity, "0..0.5: reflection looking straight down (Fresnel F0; real water 0.02); grazing views reflect more"),
+  E("water", "deepFade", Float, waterDeepFade, "0..1: how far deep water turns to the haze colour with distance (no dark sea under a bright horizon)"),
 
   E("shadow", "enabled", Bool, shadowEnabled, "sun shadows of players, NPCs, creatures and mounts (no scenery)"),
   E("shadow", "allModels", Bool, shadowAllModels, "1 = every opaque model casts (units, fences, crates, trees...); 0 = only players, NPCs, creatures and mounts"),
@@ -98,6 +100,9 @@ static const Entry kEntries[] = {
   E("haze", "desaturate", Float, hazeDesaturate, "0..1: how far the distant haze turns grey"),
   E("haze", "horizonSky", Float, hazeHorizonSky, "0..1: bright band in the sky at the horizon, matching the farthest haze"),
   E("haze", "horizonWidth", Float, hazeHorizonWidth, "degrees above the horizon where that band has faded to 1/e"),
+
+  E("haze", "horizonGround", Float, hazeHorizonGround, "0..1: the horizon band also on far ground and water, so they meet the sky without a hard line"),
+  E("haze", "groundDistance", Float, hazeGroundDistance, "yards where far ground and water near the horizon have fully joined the band"),
 
   E("ao", "enabled", Bool, aoEnabled, "ambient occlusion (GTAO): contact darkening in corners, under eaves, around feet"),
   E("ao", "strength", Float, aoStrength, "0..1: how much the occlusion darkens the scene"),

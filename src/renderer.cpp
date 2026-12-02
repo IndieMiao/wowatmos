@@ -2024,6 +2024,15 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   dev->SetPixelShader(m_fogPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
   dev->SetPixelShaderConstantF(0, &consts[0][0], 24);
+  {
+    // c36: horizon band on far surfaces; c37: water haze extras
+    const float gd = g_cfg.hazeGroundDistance > 50.f ? g_cfg.hazeGroundDistance : 50.f;
+    const float extra[2][4] = {
+        {clampf(g_cfg.hazeHorizonGround, 0.f, 1.f), 1.f / gd, 0.f, 0.f},
+        {clampf(g_cfg.waterDeepFade, 0.f, 1.f), 0.f, 0.f, 0.f},
+    };
+    dev->SetPixelShaderConstantF(36, &extra[0][0], 2);
+  }
   dev->SetFVF(D3DFVF_XYZ);
 
   dev->SetTexture(0, m_depthTex);
@@ -2151,7 +2160,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
         {float((deep >> 16) & 0xFF) / 255.f, float((deep >> 8) & 0xFF) / 255.f, float(deep & 0xFF) / 255.f,
          haveBed ? 1.f : 0.f},
         {clampf(g_cfg.waterHighlightFresnel, 0.f, 1.f), clampf(g_cfg.waterHighlightFresnelPower, 0.5f, 16.f),
-         clampf(g_cfg.waterHighlightGrazingBoost, 0.f, 20.f), 0.f},
+         clampf(g_cfg.waterHighlightGrazingBoost, 0.f, 20.f), clampf(g_cfg.waterReflectivity, 0.f, 0.5f)},
         {glint[0], glint[1], glint[2], smoothstepf(-0.05f, 0.15f, glint[2])},
     };
     dev->SetPixelShaderConstantF(24, &wc[0][0], 6);

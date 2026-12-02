@@ -29,6 +29,20 @@ float4 c_sunColor : register(c11);
 float4 c_band[6] : register(c12);
 float4 c_fog2 : register(c18);
 float4 c_haze : register(c19);
+float4 c_hazeGround : register(c36);  // horizon band on far surfaces: strength, 1 / distance where it is full
+float4 c_waterHaze : register(c37);   // water: deep colour fade toward the haze with distance
+
+// The haze colour far away (aerial perspective: brighter, greyer than near fog).
+float3 farHazeColor() {
+  float3 h = c_fogColor.rgb;
+  h = lerp(h, dot(h, float3(0.299, 0.587, 0.114)).xxx, c_haze.z);
+  return h * c_haze.x;
+}
+
+// The bright band at the horizon for a world direction (1 at the horizon).
+float horizonBand(float3 dirWorld) {
+  return exp(-max(dirWorld.z, 0.0) * c_haze.y) * c_fog2.w;
+}
 float4 c_rays : register(c20);     // rgb = god ray colour x intensity (0 = none this frame)
 float4 c_sunScreen : register(c21);  // sun position (render target uv), aspect, rays valid
 sampler2D s_rays : register(s1);   // quarter-size god rays
