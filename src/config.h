@@ -74,7 +74,7 @@ struct Config {
 
   // [shadow] sun shadows of units only (players, NPCs, creatures, mounts)
   bool shadowEnabled = true;
-  bool shadowAllModels = true;   // every opaque model casts (fences, barrels, trees too), not only units
+  bool shadowAllModels = false;  // every opaque model casts (fences, barrels, trees too); off = units only (much cheaper in dense places)
   float shadowStrength = 0.5f;   // 0..1 how dark the shadow gets
   float shadowRange = 40.f;      // yards around you the shadow map covers
   int shadowSize = 2048;         // shadow map texels per side
