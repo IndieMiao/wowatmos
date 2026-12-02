@@ -987,23 +987,17 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   if (!m_shadowFrameOk) return;
 
   if (g_cfg.shadowAllModels) {
-    // Every opaque model casts. Models whose root we see this draw are skipped
-    // when they are well outside the shadow map; their next parts inherit that.
-    if (rootState == 1) {
+    // Every opaque model casts, with no culling: the root bone places
+    // characters well but not static doodads (a fence next to the player came
+    // out 140 yards away in a frame log and was skipped in some frames - the
+    // flicker). The shadow map's viewport clips what is outside it.
+    if (g_logCasters && rootState == 1) {
       const D3DMATRIX& V = m_shadowView;
       float w[3];
       for (int k = 0; k < 3; ++k)
         w[k] = m_shadowCam[k] + V.m[k][0] * root[0] + V.m[k][1] * root[1] + V.m[k][2] * root[2];
-      float dx = w[0] - m_lCenter[0], dy = w[1] - m_lCenter[1];
-      float reach = m_lRange * 1.5f + 10.f;
-      m_lastCasterWasUnit = dx * dx + dy * dy < reach * reach;
-      if (g_logCasters)
-        WA_LOG("caster: root at (%.2f %.2f %.2f), %d bones -> %s (all models)", w[0], w[1], w[2], bones,
-               m_lastCasterWasUnit ? "cast" : "outside the map");
-    } else if (rootState == 2) {
-      m_lastCasterWasUnit = true;  // no root to place it: let the shadow map clip it
+      WA_LOG("caster: root at (%.2f %.2f %.2f), %d bones -> cast (all models)", w[0], w[1], w[2], bones);
     }
-    if (!m_lastCasterWasUnit) return;
     replayCaster(dev, t, base, minIdx, nv, start, prims, gameProj);
     return;
   }
