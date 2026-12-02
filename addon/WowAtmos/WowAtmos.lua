@@ -161,6 +161,7 @@ local GROUPS = {
       { "water.rippleSpeed",  "Ripple speed",           0,     1,     0.01 },
       { "water.depthDensity", "Underwater depth fog",   0,     1,     0.01 },
       { "water.reflectivity", "Reflectivity (look down)", 0,   0.5,   0.01 },
+      { "water.reflectionBrightness", "Reflection colour", 0,   2,     0.05 },
       { "water.deepFade",     "Deep water haze (far)",  0,     1,     0.05 },
       { "water.ssrDistance",  "Reflection distance",    20,    400,   10 },
     },

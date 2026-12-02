@@ -80,6 +80,7 @@ static const Entry kEntries[] = {
   E("water", "depthDensity", Float, waterDepthDensity, "per yard of water depth: deep water turns to deepColor, shallow stays clear (0 = off)"),
   E("water", "deepColor", Hex, waterDeepColor, "0xRRGGBB colour of deep water"),
   E("water", "reflectivity", Float, waterReflectivity, "0..0.5: reflection looking straight down (Fresnel F0; real water 0.02); grazing views reflect more"),
+  E("water", "reflectionBrightness", Float, waterReflectionBrightness, "colour of what the water reflects: 0 = black, 1 = the scene as rendered, >1 brighter (not the reflection strength)"),
   E("water", "deepFade", Float, waterDeepFade, "0..1: how far deep water turns to the haze colour with distance (no dark sea under a bright horizon)"),
 
   E("shadow", "enabled", Bool, shadowEnabled, "sun shadows of players, NPCs, creatures and mounts (no scenery)"),

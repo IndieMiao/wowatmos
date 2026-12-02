@@ -2029,7 +2029,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     const float gd = g_cfg.hazeGroundDistance > 50.f ? g_cfg.hazeGroundDistance : 50.f;
     const float extra[2][4] = {
         {clampf(g_cfg.hazeHorizonGround, 0.f, 1.f), 1.f / gd, 0.f, 0.f},
-        {clampf(g_cfg.waterDeepFade, 0.f, 1.f), 0.f, 0.f, 0.f},
+        {clampf(g_cfg.waterDeepFade, 0.f, 1.f), clampf(g_cfg.waterReflectionBrightness, 0.f, 3.f), 0.f, 0.f},
     };
     dev->SetPixelShaderConstantF(36, &extra[0][0], 2);
   }

@@ -69,6 +69,7 @@ struct Config {
   float waterDepthDensity = 0.12f;   // per yard of water: deep water turns to deepColor (0 = off)
   uint32_t waterDeepColor = 0x0B3A44; // 0xRRGGBB colour of deep water
   float waterReflectivity = 0.05f;   // reflection looking straight down (Fresnel F0; real water 0.02)
+  float waterReflectionBrightness = 1.f; // colour of the reflection: 0 black .. 1 the scene as rendered (.. 2 brighter)
   float waterDeepFade = 0.5f;        // 0..1 how far deep water takes the haze colour with distance
 
   // [shadow] sun shadows of units only (players, NPCs, creatures, mounts)

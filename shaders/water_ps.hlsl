@@ -136,7 +136,7 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float2 suv = viewToUv(viewPos + rv * 5000.0);
   if (all(suv > 0.0) && all(suv < 1.0) && sceneViewZ(suv) > 1e5)
     skyCol = lerp(tex2Dlod(s_scene, float4(suv, 0, 0)).rgb, skyCol, horizonBand(Rw));
-  refl = lerp(skyCol, refl, hit);
+  refl = lerp(skyCol, refl, hit) * c_waterHaze.y;  // colour of the reflection (black .. as rendered .. brighter)
   float r = F * c_water0.z;
 
   // debug view 6: the reflection alone on the water; red = no hit (fog colour fallback)
