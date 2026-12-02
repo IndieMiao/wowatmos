@@ -81,6 +81,7 @@ static const Entry kEntries[] = {
   E("water", "deepColor", Hex, waterDeepColor, "0xRRGGBB colour of deep water"),
 
   E("shadow", "enabled", Bool, shadowEnabled, "sun shadows of players, NPCs, creatures and mounts (no scenery)"),
+  E("shadow", "allModels", Bool, shadowAllModels, "1 = every opaque model casts (units, fences, crates, trees...); 0 = only players, NPCs, creatures and mounts"),
   E("shadow", "strength", Float, shadowStrength, "0..1: how dark the shadows are"),
   E("shadow", "range", Float, shadowRange, "yards around you that get unit shadows"),
   E("shadow", "size", Int, shadowSize, "shadow map texels per side (1024 / 2048 / 4096)"),

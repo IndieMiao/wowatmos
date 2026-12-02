@@ -972,7 +972,7 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   m_shadowCam[1] = cam.y;
   m_shadowCam[2] = cam.z;
   m_shadowView = camView;
-  return m_unitN > 0;
+  return m_unitN > 0 || g_cfg.shadowAllModels;
 }
 
 void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
@@ -985,6 +985,28 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   }
   g_logCasters = frameLogActiveNow();
   if (!m_shadowFrameOk) return;
+
+  if (g_cfg.shadowAllModels) {
+    // Every opaque model casts. Models whose root we see this draw are skipped
+    // when they are well outside the shadow map; their next parts inherit that.
+    if (rootState == 1) {
+      const D3DMATRIX& V = m_shadowView;
+      float w[3];
+      for (int k = 0; k < 3; ++k)
+        w[k] = m_shadowCam[k] + V.m[k][0] * root[0] + V.m[k][1] * root[1] + V.m[k][2] * root[2];
+      float dx = w[0] - m_lCenter[0], dy = w[1] - m_lCenter[1];
+      float reach = m_lRange * 1.5f + 10.f;
+      m_lastCasterWasUnit = dx * dx + dy * dy < reach * reach;
+      if (g_logCasters)
+        WA_LOG("caster: root at (%.2f %.2f %.2f), %d bones -> %s (all models)", w[0], w[1], w[2], bones,
+               m_lastCasterWasUnit ? "cast" : "outside the map");
+    } else if (rootState == 2) {
+      m_lastCasterWasUnit = true;  // no root to place it: let the shadow map clip it
+    }
+    if (!m_lastCasterWasUnit) return;
+    replayCaster(dev, t, base, minIdx, nv, start, prims, gameProj);
+    return;
+  }
 
   // Is it a unit's model? Its root bone sits right over where a unit stands:
   // tight sideways (a fence or crate next to you must not count), loose upward
@@ -1032,7 +1054,14 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   if (rootState == 1 && bones >= 8) m_ownerWasUnit = unit;
   else if (!unit) m_ownerWasUnit = false;
   if (!unit) return;
+  replayCaster(dev, t, base, minIdx, nv, start, prims, gameProj);
+}
 
+// The game's draw again, into the light-space depth map: c2..c5 (the models'
+// projection) swapped for view space -> light clip, colour writes off.
+void Renderer::replayCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                            UINT prims, const float gameProj[4][4]) {
+  const double t0 = nowSeconds();
   IDirect3DSurface9* rt = nullptr;
   IDirect3DSurface9* ds = nullptr;
   if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
@@ -1073,6 +1102,8 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   rt->Release();
   if (ds) ds->Release();
   ++m_casterCount;
+  ++m_casterTotal;
+  m_casterCpuMs += (nowSeconds() - t0) * 1000.0;
 }
 
 void Renderer::captureBed(IDirect3DDevice9* dev) {
@@ -2183,10 +2214,15 @@ void Renderer::render(IDirect3DDevice9* dev) {
     if (p.gpuSamples || p.cpuSamples || a.gpuSamples) {
       const double pg = p.gpuSamples ? p.gpuMsSum / p.gpuSamples : 0.0;
       const double ag = a.gpuSamples ? a.gpuMsSum / a.gpuSamples : 0.0;
-      WA_LOG("timing: gpu %.3f ms/frame = passes %.3f (%d samples) + ao %.3f (%d samples); cpu passes %.3f, ao %.3f ms/frame",
+      const int frames = p.cpuSamples > 0 ? p.cpuSamples : 1;
+      WA_LOG("timing: gpu %.3f ms/frame = passes %.3f (%d samples) + ao %.3f (%d samples); cpu passes %.3f, ao %.3f "
+             "ms/frame; shadow casters %.1f/frame (%s), cpu %.3f ms/frame",
              pg + ag, pg, p.gpuSamples, ag, a.gpuSamples, p.cpuSamples ? p.cpuMsSum / p.cpuSamples : 0.0,
-             a.cpuSamples ? a.cpuMsSum / a.cpuSamples : 0.0);
+             a.cpuSamples ? a.cpuMsSum / a.cpuSamples : 0.0, double(m_casterTotal) / frames,
+             g_cfg.shadowAllModels ? "all models" : "units only", m_casterCpuMs / frames);
     }
+    m_casterTotal = 0;
+    m_casterCpuMs = 0.0;
     for (TimerRing* r : {&p, &a}) {
       r->gpuMsSum = r->cpuMsSum = 0.0;
       r->gpuSamples = r->cpuSamples = 0;

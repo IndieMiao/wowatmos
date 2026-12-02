@@ -78,8 +78,8 @@ local GROUPS = {
   },
   {
     name = "Unit shadows",
-    desc = "Sun shadows of players, NPCs, creatures and mounts (scenery keeps the game's own shading).",
-    checks = { { "shadow.enabled", "Enabled" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" } },
+    desc = "Sun shadows of models: with 'All models' every opaque model casts (fences, crates, trees); off = only players, NPCs, creatures and mounts.",
+    checks = { { "shadow.enabled", "Enabled" }, { "shadow.allModels", "All models cast (scenery too)" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" } },
     sliders = {
       { "shadow.strength",   "Strength",               0,     1,     0.05 },
       { "shadow.range",      "Range (yards)",          10,    120,   5 },

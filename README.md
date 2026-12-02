@@ -16,7 +16,8 @@ The client must run on DXVK (`d3d9.dll`). Personal project for one client; not t
 - **God rays**: screen-space light shafts from the sun or moon, also when the sun is off screen.
 - **Water**: screen-space reflections with Fresnel, scrolling normal-map ripples, sun / moon glints, and a
   depth tint from the river or lake bed.
-- **Unit shadows**: sun shadows of players, NPCs, creatures and mounts (scenery keeps the game's shading).
+- **Model shadows**: sun shadows of every opaque model (units, fences, crates, trees) by default, or units only
+  (`shadow.allModels = 0`).
   Unit models are recognised at draw time by their skeleton and replayed from the light into a shadow map;
   soft Poisson filtering, fade with distance, a height limit so a unit on a roof does not also shadow the
   ground below. The game's round blob shadows fade out where these are drawn and stay beyond their range.

@@ -49,6 +49,8 @@ class Renderer {
  private:
   bool initDevice(IDirect3DDevice9* dev);
   bool prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& cameraView);
+  void replayCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                    UINT prims, const float gameProj[4][4]);
   bool ensureTargets(IDirect3DDevice9* dev);
   void releaseDefaultPool();
   void resolveDepth(IDirect3DDevice9* dev);
@@ -127,6 +129,8 @@ class Renderer {
   unsigned m_shadowFrame = ~0u;              // frame the map holds casters of
   bool m_shadowFrameOk = false;
   int m_casterCount = 0;
+  int m_casterTotal = 0;      // caster draws since the last timing line
+  double m_casterCpuMs = 0.0; // CPU time spent replaying them
   float m_lRight[3], m_lUp[3], m_lFwd[3], m_lCenter[3], m_lToward[3];
   float m_lightVis = 1.f;  // shadow visibility from the real light height (before the minimum elevation)
   float m_lRange = 40.f, m_lDepth = 100.f;
