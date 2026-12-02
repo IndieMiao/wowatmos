@@ -2026,8 +2026,13 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   consts[9][1] = float((fc >> 8) & 0xFF) / 255.f * g_cfg.fogBrightness;
   consts[9][2] = float(fc & 0xFF) / 255.f * g_cfg.fogBrightness;
 
+  // day / night from the game's light: its brightest channel is ~1.0 by day
+  // and ~0.4 in moonlight; at night rays and the sun glow keep nightAmount
+  const float lightMax = std::max(m_sunColor[0], std::max(m_sunColor[1], m_sunColor[2]));
+  const float dayness = smoothstepf(0.45f, 0.85f, lightMax);
+  const float sunStrength = clampf(g_cfg.sunNightAmount, 0.f, 1.f) + (1.f - clampf(g_cfg.sunNightAmount, 0.f, 1.f)) * dayness;
   if (m_raysValid) {
-    float k = g_cfg.raysIntensity * m_raysFade * m_outdoor;
+    float k = g_cfg.raysIntensity * m_raysFade * m_outdoor * sunStrength;
     consts[20][0] = m_sunColor[0] * k;
     consts[20][1] = m_sunColor[1] * k;
     consts[20][2] = m_sunColor[2] * k;
@@ -2066,7 +2071,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   consts[10][0] = m_sunDir[0];
   consts[10][1] = m_sunDir[1];
   consts[10][2] = m_sunDir[2];
-  consts[10][3] = g_cfg.fogSunScatter;
+  consts[10][3] = g_cfg.fogSunScatter * sunStrength;
   consts[11][0] = m_sunColor[0];
   consts[11][1] = m_sunColor[1];
   consts[11][2] = m_sunColor[2];
@@ -2100,7 +2105,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     // c36: horizon band on far surfaces; c37: water haze extras
     const float gd = g_cfg.hazeGroundDistance > 50.f ? g_cfg.hazeGroundDistance : 50.f;
     const float extra[2][4] = {
-        {clampf(g_cfg.hazeHorizonGround, 0.f, 1.f), 1.f / gd, 0.f, 0.f},
+        {clampf(g_cfg.hazeHorizonGround, 0.f, 1.f), 1.f / gd, g_cfg.raysMaxBrightness > 0.01f ? g_cfg.raysMaxBrightness : 0.01f, 0.f},
         {clampf(g_cfg.waterDeepFade, 0.f, 1.f), clampf(g_cfg.waterReflectionBrightness, 0.f, 3.f), 0.f, 0.f},
     };
     dev->SetPixelShaderConstantF(36, &extra[0][0], 2);

@@ -138,11 +138,13 @@ static const Entry kEntries[] = {
   E("rays", "intensity", Float, raysIntensity, "brightness of the shafts"),
   E("rays", "length", Float, raysLength, "0..1: how far toward the sun each pixel looks (longer shafts)"),
   E("rays", "decay", Float, raysDecay, "0.9..0.999: how fast a shaft fades away from the sun"),
+  E("rays", "maxBrightness", Float, raysMaxBrightness, "cap on the light the god rays and the sun glow in the fog add to a pixel (looking straight into the sun / moon)"),
   E("rays", "angle", Float, raysAngle, "degrees around the sun whose sky emits rays; wide = shafts even with the sun off screen"),
 
   E("sun", "source", Int, sunSource, "0 = the sun or moon drawn in the sky (the game's light when none), 1 = fixed azimuth/elevation below, 2 = the game's light direction"),
   E("sun", "azimuth", Float, sunAzimuth, "degrees, for source = 1"),
   E("sun", "elevation", Float, sunElevation, "degrees, for source = 1"),
+  E("sun", "nightAmount", Float, sunNightAmount, "0..1: share of god rays and the sun glow in the fog left at night (moonlight); dims looking straight at a low moon"),
   E("sun", "smooth", Float, sunSmooth, "seconds the sun direction takes to follow a change"),
 
   E("debug", "view", Int, debugView, "0 off, 1 linear depth, 2 world grid (must stay fixed to the world), 3 fog opacity, 4 sun glow, 5 god rays (with the sun marked), 6 water reflection (red = no hit), 7 ambient occlusion only, 8 GI gain (grey = none, lighter = added light), 9 glow only"),

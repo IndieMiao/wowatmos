@@ -134,12 +134,14 @@ struct Config {
   float raysIntensity = 0.6f;  // brightness of the shafts
   float raysLength = 0.9f;     // 0..1: how far toward the sun each pixel looks
   float raysDecay = 0.965f;    // 0.9..0.999: how fast a shaft fades with distance from the sun
+  float raysMaxBrightness = 0.5f; // cap on the light god rays + sun glow add to a pixel (no white-out looking into the light)
   float raysAngle = 35.0f;     // degrees around the sun whose sky emits rays (also when the sun is off screen)
 
   // [sun]
   int sunSource = 0;          // 0 = the sun/moon drawn in the sky (else the light), 1 = fixed below, 2 = the light
   float sunAzimuth = 135.0f;  // degrees, for sunSource = 1
   float sunElevation = 35.0f; // degrees, for sunSource = 1
+  float sunNightAmount = 0.25f; // share of god rays and sun glow left at night (moonlight)
   float sunSmooth = 1.0f;     // seconds the sun direction takes to follow a change
 
   // [debug]

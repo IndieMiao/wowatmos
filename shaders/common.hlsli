@@ -29,7 +29,7 @@ float4 c_sunColor : register(c11);
 float4 c_band[6] : register(c12);
 float4 c_fog2 : register(c18);
 float4 c_haze : register(c19);
-float4 c_hazeGround : register(c36);  // horizon band on far surfaces: strength, 1 / distance where it is full
+float4 c_hazeGround : register(c36);  // horizon band on far surfaces: strength, 1 / distance where it is full; cap on sun light added
 float4 c_waterHaze : register(c37);   // water: deep colour fade toward the haze with distance, reflection brightness
 
 // The haze colour far away (aerial perspective: brighter, greyer than near fog).

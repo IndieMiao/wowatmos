@@ -170,5 +170,10 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   if (debugView > 3.5 && debugView < 4.5) return float4(sunLight * opacity, 1.0);
 
   // god rays: sunlight scattered toward the eye, added over everything but names
-  return float4(inscatter * opacity + c_rays.rgb * rays, opacity) * (1.0 - nameCover(vpos));
+  // the light of the sun / moon (glow in the fog + god rays) is capped, so
+  // looking straight into a low sun or moon no longer washes the frame out
+  float3 sunAdd = sunLight * opacity + c_rays.rgb * rays;
+  float sunMax = max(sunAdd.r, max(sunAdd.g, sunAdd.b));
+  sunAdd *= min(1.0, c_hazeGround.z / max(sunMax, 1e-4));
+  return float4(haze * opacity + sunAdd, opacity) * (1.0 - nameCover(vpos));
 }

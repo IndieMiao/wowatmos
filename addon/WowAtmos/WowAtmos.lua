@@ -73,6 +73,8 @@ local GROUPS = {
       { "rays.intensity",    "Intensity",               0,     2,     0.05 },
       { "rays.length",       "Length",                  0.1,   1,     0.05 },
       { "rays.decay",        "Falloff",                 0.9,   0.999, 0.001 },
+      { "rays.maxBrightness", "Max added light",       0.1,   1.5,   0.05 },
+      { "sun.nightAmount",    "Rays / glow at night",  0,     1,     0.05 },
       { "rays.angle",        "Source angle (deg)",      5,     120,   1 },
     },
   },
