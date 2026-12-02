@@ -353,6 +353,8 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
 }
 
 void Renderer::releaseDefaultPool() {
+  releaseCasterRecords();
+  m_casterRecFrame = m_casterFlushFrame = ~0u;
   safeRelease(m_gradeSurf);
   safeRelease(m_gradeTex);
   m_glowCaptureFrame = ~0u;
@@ -1001,7 +1003,7 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
         w[k] = m_shadowCam[k] + V.m[k][0] * root[0] + V.m[k][1] * root[1] + V.m[k][2] * root[2];
       WA_LOG("caster: root at (%.2f %.2f %.2f), %d bones -> cast (all models)", w[0], w[1], w[2], bones);
     }
-    replayCaster(dev, t, base, minIdx, nv, start, prims, gameProj);
+    recordCaster(dev, t, base, minIdx, nv, start, prims);
     return;
   }
 
@@ -1051,35 +1053,77 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   if (rootState == 1 && bones >= 8) m_ownerWasUnit = unit;
   else if (!unit) m_ownerWasUnit = false;
   if (!unit) return;
-  replayCaster(dev, t, base, minIdx, nv, start, prims, gameProj);
+  recordCaster(dev, t, base, minIdx, nv, start, prims);
 }
 
-// The game's draw again, into the light-space depth map: c2..c5 (the models'
-// projection) swapped for view space -> light clip, colour writes off.
-void Renderer::replayCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                            UINT prims, const float gameProj[4][4]) {
+void Renderer::releaseCasterRecords() {
+  for (CasterRec& r : m_casterRecs) {
+    safeRelease(r.decl);
+    safeRelease(r.vb[0]);
+    safeRelease(r.vb[1]);
+    safeRelease(r.ib);
+    safeRelease(r.vs);
+    safeRelease(r.ps);
+    safeRelease(r.tex0);
+  }
+  m_casterRecs.clear();
+  m_casterConsts.clear();
+}
+
+// Remembers the game's draw: buffers, shaders, texture 0 (alpha-tested
+// leaves), alpha test, and the vertex shader constants (bones) as they are now.
+void Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                            UINT prims) {
+  if (m_casterFlushFrame == g_capture.frameId) return;  // after the flush: too late for this frame
   const double t0 = nowSeconds();
+  if (m_casterRecFrame != g_capture.frameId) {
+    releaseCasterRecords();
+    m_casterRecFrame = g_capture.frameId;
+  }
+  CasterRec r{};
+  r.t = t;
+  r.base = base;
+  r.minIdx = minIdx;
+  r.nv = nv;
+  r.start = start;
+  r.prims = prims;
+  dev->GetVertexDeclaration(&r.decl);
+  for (UINT i = 0; i < 2; ++i) dev->GetStreamSource(i, &r.vb[i], &r.off[i], &r.stride[i]);
+  dev->GetIndices(&r.ib);
+  dev->GetVertexShader(&r.vs);
+  dev->GetPixelShader(&r.ps);
+  dev->GetTexture(0, &r.tex0);
+  dev->GetRenderState(D3DRS_ALPHATESTENABLE, &r.alphaTest);
+  dev->GetRenderState(D3DRS_ALPHAREF, &r.alphaRef);
+  dev->GetRenderState(D3DRS_ALPHAFUNC, &r.alphaFunc);
+  int n = 0;
+  const float* c = vsConstants(n);
+  r.constOff = m_casterConsts.size();
+  r.constCount = n;
+  m_casterConsts.insert(m_casterConsts.end(), c, c + size_t(n) * 4);
+  m_casterRecs.push_back(r);
+  m_casterCpuMs += (nowSeconds() - t0) * 1000.0;
+}
+
+// Draws the recorded casters into the light-space depth map: c2..c5 (the
+// models' projection) swapped for view space -> light clip, colour writes off.
+void Renderer::flushCasters(IDirect3DDevice9* dev) {
+  if (m_casterFlushFrame == g_capture.frameId || m_casterRecFrame != g_capture.frameId || m_casterRecs.empty() ||
+      !m_shadowFrameOk || !m_shadowRT || !m_shadowDS || !m_stateBlock)
+    return;
+  const double t0 = nowSeconds();
+  m_casterFlushFrame = g_capture.frameId;
   IDirect3DSurface9* rt = nullptr;
   IDirect3DSurface9* ds = nullptr;
   if (FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return;
   dev->GetDepthStencilSurface(&ds);
-  D3DVIEWPORT9 vp;
-  dev->GetViewport(&vp);
-  const D3DRENDERSTATETYPE keep[] = {D3DRS_COLORWRITEENABLE, D3DRS_ZENABLE,          D3DRS_ZWRITEENABLE,
-                                     D3DRS_ZFUNC,            D3DRS_CULLMODE,         D3DRS_ALPHABLENDENABLE,
-                                     D3DRS_FOGENABLE,        D3DRS_SCISSORTESTENABLE, D3DRS_STENCILENABLE};
-  DWORD saved[sizeof keep / sizeof keep[0]];
-  for (size_t i = 0; i < sizeof keep / sizeof keep[0]; ++i) dev->GetRenderState(keep[i], &saved[i]);
+  m_stateBlock->Capture();
 
   dev->SetRenderTarget(0, m_shadowRT);
   setDepthStencilRaw(dev, m_shadowDS);
   D3DVIEWPORT9 svp = {0, 0, m_shadowSizeCur, m_shadowSizeCur, 0.f, 1.f};
   dev->SetViewport(&svp);
-  if (m_shadowFrame != g_capture.frameId) {
-    m_shadowFrame = g_capture.frameId;
-    dev->Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1.f, 0);
-  }
-  dev->SetVertexShaderConstantF(2, &m_casterProj[0][0], 4);
+  dev->Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1.f, 0);
   dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
   dev->SetRenderState(D3DRS_ZENABLE, TRUE);
   dev->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
@@ -1089,18 +1133,33 @@ void Renderer::replayCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base,
   dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
   dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
   dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-  dev->DrawIndexedPrimitive(t, base, minIdx, nv, start, prims);
+  dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+  for (const CasterRec& r : m_casterRecs) {
+    dev->SetVertexDeclaration(r.decl);
+    for (UINT i = 0; i < 2; ++i) dev->SetStreamSource(i, r.vb[i], r.off[i], r.stride[i]);
+    dev->SetIndices(r.ib);
+    dev->SetVertexShader(r.vs);
+    dev->SetPixelShader(r.ps);
+    dev->SetTexture(0, r.tex0);
+    dev->SetRenderState(D3DRS_ALPHATESTENABLE, r.alphaTest);
+    dev->SetRenderState(D3DRS_ALPHAREF, r.alphaRef);
+    dev->SetRenderState(D3DRS_ALPHAFUNC, r.alphaFunc);
+    if (r.constCount > 0) dev->SetVertexShaderConstantF(0, &m_casterConsts[r.constOff], UINT(r.constCount));
+    dev->SetVertexShaderConstantF(2, &m_casterProj[0][0], 4);
+    dev->DrawIndexedPrimitive(r.t, r.base, r.minIdx, r.nv, r.start, r.prims);
+  }
+  m_casterCount = int(m_casterRecs.size());
+  m_casterTotal += m_casterCount;
+  m_shadowFrame = g_capture.frameId;
 
-  dev->SetVertexShaderConstantF(2, &gameProj[0][0], 4);
-  for (size_t i = 0; i < sizeof keep / sizeof keep[0]; ++i) dev->SetRenderState(keep[i], saved[i]);
   dev->SetRenderTarget(0, rt);
   setDepthStencilRaw(dev, ds);
-  dev->SetViewport(&vp);
+  m_stateBlock->Apply();
   rt->Release();
   if (ds) ds->Release();
-  ++m_casterCount;
-  ++m_casterTotal;
+  releaseCasterRecords();
   m_casterCpuMs += (nowSeconds() - t0) * 1000.0;
+  if (frameLogActiveNow()) WA_LOG("shadow casters: %d drawn into the shadow map in one batch", m_casterCount);
 }
 
 void Renderer::captureBed(IDirect3DDevice9* dev) {
@@ -1412,6 +1471,7 @@ void Renderer::drawGrade(IDirect3DDevice9* dev, bool withGlow) {
 
 // ---------------------------------------------------------------- ambient occlusion
 void Renderer::onOpaqueDone(IDirect3DDevice9* dev) {
+  flushCasters(dev);
   onOpaqueDoneAo(dev);
   // unit shadows on the opaque world only (particles, water and names come later)
   if (m_shadowRecvFrame != g_capture.frameId && m_shadowFrame == g_capture.frameId) midFramePasses(dev, kPassShadow);
@@ -2301,6 +2361,7 @@ void Renderer::render(IDirect3DDevice9* dev) {
     }
     drawRays(dev);
     // shadows / water normally ran mid-frame; what did not run yet runs here
+    flushCasters(dev);  // casters not drawn mid-frame (no opaque-done moment this frame)
     if (g_cfg.glowBeforeFog) glowCapture(dev);
     if (g_cfg.debugView != 7 && g_cfg.debugView != 8 && g_cfg.debugView != 9)
       drawFog(dev, kPassShadow | kPassWater | kPassFog);

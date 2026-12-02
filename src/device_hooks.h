@@ -111,6 +111,9 @@ using CasterCallback = void (*)(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT b
                                 UINT start, UINT prims, const float rootBone[3], int rootState, int bones,
                                 const D3DMATRIX& cameraView, const float gameProj[4][4]);
 void setCasterCallback(CasterCallback cb);
+// The game's vertex shader constants as last written (mirror), and how many
+// registers have been written at all (c0 .. count-1).
+const float* vsConstants(int& count);
 
 // The game's round blob shadow under a unit is about to be drawn; `center` is
 // its centre relative to the camera (world axes). Returns how much of it to

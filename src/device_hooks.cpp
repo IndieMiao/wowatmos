@@ -76,7 +76,8 @@ D3DMATRIX g_lastCameraView{};  // last non-billboard, non-identity VIEW set (the
 bool g_haveCameraView = false;
 
 // mirror of the first vertex shader constants (for the frame log)
-constexpr int kVsMirror = 34;  // up to c33: the projection (c2..c5) and the root bone (c31..c33)
+constexpr int kVsMirror = 256;  // all vs_2_0/3_0 float constants (shadow casters are replayed later with them)
+int g_vsHigh = 0;                // one past the highest constant written so far
 float g_vsConst[kVsMirror][4] = {};
 int g_vsDrawsLogged = 0;
 bool g_rootWritten = false;   // c31..c33 written since the last model draw
@@ -429,8 +430,11 @@ HRESULT STDMETHODCALLTYPE hkSetVSConstF(IDirect3DDevice9* self, UINT start, cons
       g_rootBones = int(start + count - 31) / 3;
     }
     else if (start < 17 && start + count > 6) g_objectWritten = true;
-    for (UINT r = 0; r < count && start + r < UINT(kVsMirror); ++r)
-      for (int k = 0; k < 4; ++k) g_vsConst[start + r][k] = data[r * 4 + k];
+    UINT n = start < UINT(kVsMirror) ? (start + count <= UINT(kVsMirror) ? count : UINT(kVsMirror) - start) : 0;
+    if (n) {
+      std::memcpy(&g_vsConst[start][0], data, n * 4 * sizeof(float));
+      if (int(start + n) > g_vsHigh) g_vsHigh = int(start + n);
+    }
     if (g_logActive) WA_LOG("SetVertexShaderConstantF c%u..c%u (%u regs)", start, start + count - 1, count);
   }
   return oSetVSConstF(self, start, data, count);
@@ -710,6 +714,10 @@ bool frameLogActiveNow() { return g_logActive; }
 
 void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
 void setCasterCallback(CasterCallback cb) { g_casterCb = cb; }
+const float* vsConstants(int& count) {
+  count = g_vsHigh;
+  return &g_vsConst[0][0];
+}
 void setBlobCallback(BlobCallback cb) { g_blobCb = cb; }
 void setTextCallback(TextCallback cb) { g_textCb = cb; }
 void setWaterDoneCallback(WaterDoneCallback cb) { g_waterDoneCb = cb; }

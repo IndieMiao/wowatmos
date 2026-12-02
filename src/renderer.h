@@ -2,6 +2,8 @@
 
 #include <d3d9.h>
 
+#include <vector>
+
 #include <cstdint>
 
 namespace wa {
@@ -49,8 +51,32 @@ class Renderer {
  private:
   bool initDevice(IDirect3DDevice9* dev);
   bool prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& cameraView);
-  void replayCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                    UINT prims, const float gameProj[4][4]);
+  // Shadow casters are recorded while the game draws them and drawn into the
+  // shadow map in one go (one render target switch per frame, not two per
+  // caster: ~1000 casters in a village cost half the frame rate).
+  void recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                    UINT prims);
+  void flushCasters(IDirect3DDevice9* dev);
+  void releaseCasterRecords();
+  struct CasterRec {
+    D3DPRIMITIVETYPE t;
+    INT base;
+    UINT minIdx, nv, start, prims;
+    IDirect3DVertexDeclaration9* decl;
+    IDirect3DVertexBuffer9* vb[2];
+    UINT off[2], stride[2];
+    IDirect3DIndexBuffer9* ib;
+    IDirect3DVertexShader9* vs;
+    IDirect3DPixelShader9* ps;
+    IDirect3DBaseTexture9* tex0;
+    DWORD alphaTest, alphaRef, alphaFunc;
+    size_t constOff;
+    int constCount;
+  };
+  std::vector<CasterRec> m_casterRecs;
+  std::vector<float> m_casterConsts;
+  unsigned m_casterRecFrame = ~0u;    // frame the records belong to
+  unsigned m_casterFlushFrame = ~0u;  // frame they were drawn in
   bool ensureTargets(IDirect3DDevice9* dev);
   void releaseDefaultPool();
   void resolveDepth(IDirect3DDevice9* dev);
