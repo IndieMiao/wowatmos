@@ -841,7 +841,34 @@ void worldEnd() {
     c.haveFog = true;
   }
 
+  // Camera of the last frames (frame log): does it jump between frames? A
+  // depth / colour mismatch that looks like the depth of another camera
+  // (Booty Bay pier, camera pushed in by collision) would show here.
+  struct CamHist {
+    unsigned frame;
+    float yaw, pitch;
+    game::Vec3 pos;
+    bool havePos;
+  };
+  static CamHist s_camHist[8];
+  static int s_camHistN = 0, s_camHistAt = 0;
+  {
+    CamHist& h = s_camHist[s_camHistAt];
+    const D3DMATRIX& r = c.viewRotation;  // row vectors: the forward axis in world space is column 3
+    h.frame = c.frameId;
+    h.yaw = std::atan2(r._23, r._13) * 57.2957795f;
+    h.pitch = std::asin(r._33 < -1.f ? -1.f : (r._33 > 1.f ? 1.f : r._33)) * 57.2957795f;
+    h.havePos = game::cameraPosition(h.pos);
+    s_camHistAt = (s_camHistAt + 1) % 8;
+    if (s_camHistN < 8) ++s_camHistN;
+  }
+
   if (!g_logActive) return;
+  for (int k = s_camHistN - 1; k >= 0; --k) {
+    const CamHist& h = s_camHist[(s_camHistAt - 1 - k + 16) % 8];
+    WA_LOG("camera history: frame %u yaw %.3f pitch %.3f pos (%.3f %.3f %.3f)%s", h.frame, h.yaw, h.pitch, h.pos.x,
+           h.pos.y, h.pos.z, h.havePos ? "" : " (no camera object)");
+  }
   g_logActive = false;
   g_loggedThisFrame = true;
   WA_LOG("==== frame log end: %d draws inside RenderWorld, %d water surfaces given depth ====", g_logDraws,
