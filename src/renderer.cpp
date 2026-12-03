@@ -326,7 +326,7 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
   m_mode = mode;
   if (mode == 2) {
     m_gameDepth = ds;  // keep the reference: we give it back on Reset/unload
-    setDepthSubstitute(m_gameDepth, m_depthSurf);
+    setDepthSubstitute(m_gameDepth, m_depthSurf, m_depthTex);
     setDepthStencilRaw(dev, m_depthSurf);
   } else {
     ds->Release();
@@ -1942,8 +1942,6 @@ void Renderer::restoreDepthAfterWater(IDirect3DDevice9* dev) {
   rt->Release();
   if (frameLogActiveNow()) {
     WA_LOG("water done: depth with water kept for the fog, bed depth restored");
-    probeDepth(dev, m_bedTex, "bed (before the water)");
-    probeDepth(dev, m_surfTex, "surface (with the water)");
   }
 }
 
@@ -2417,7 +2415,6 @@ void Renderer::render(IDirect3DDevice9* dev) {
     if (frameLoggedThisFrame()) {
       WA_LOG("end of frame: frame %u, bed frame %u, surface frame %u, water pass frame %u, depth mode %d", c.frameId,
              m_bedFrame, m_surfFrame, m_waterPassFrame, m_mode);
-      if (m_copyPs && m_depthTex && copyDepth(dev, m_probeTex, m_probeSurf)) probeDepth(dev, m_probeTex, "end of frame");
       m_stateBlock->Apply();
       setDepthStencilRaw(dev, nullptr);
     }

@@ -69,7 +69,8 @@ extern bool g_inWorld;
 extern bool g_internal;
 
 // Depth swap: while set, every SetDepthStencilSurface(from) becomes SetDepthStencilSurface(to).
-void setDepthSubstitute(IDirect3DSurface9* from, IDirect3DSurface9* to);
+// `tex` is the readable depth texture behind `to` (must never stay bound for sampling while it is the depth buffer).
+void setDepthSubstitute(IDirect3DSurface9* from, IDirect3DSurface9* to, IDirect3DBaseTexture9* tex = nullptr);
 // Calls the real SetDepthStencilSurface (bypassing the substitution).
 HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s);
 

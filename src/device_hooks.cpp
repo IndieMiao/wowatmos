@@ -52,6 +52,7 @@ SetDepthStencilSurfaceFn oSetDepthStencilSurface = nullptr;
 ClearFn oClear = nullptr;
 IDirect3DSurface9* g_depthFrom = nullptr;
 IDirect3DSurface9* g_depthTo = nullptr;
+IDirect3DBaseTexture9* g_depthTexture = nullptr;  // the INTZ texture behind g_depthTo
 SetTransformFn oSetTransform = nullptr;
 SetViewportFn oSetViewport = nullptr;
 SetLightFn oSetLight = nullptr;
@@ -731,14 +732,34 @@ void checkDepthBinding(IDirect3DDevice9* dev) {
     s_lastOdd = cur;
     WA_LOG("depth: unexpected depth buffer %p bound (ours %p, the game's %p)", cur, g_depthTo, g_depthFrom);
   }
+  // A depth texture that is still bound for sampling while it is the depth
+  // buffer makes DXVK use it read-only: depth tests work, depth writes are
+  // dropped - the whole frame keeps the cleared depth (1.0 everywhere: fog
+  // over everything, transparents in front of everything). Unbind it.
+  if (g_depthTexture) {
+    for (DWORD i = 0; i < 16; ++i) {
+      IDirect3DBaseTexture9* t = nullptr;
+      dev->GetTexture(i, &t);
+      if (t == g_depthTexture) {
+        dev->SetTexture(i, nullptr);
+        static int s_unbound = 0;
+        if (s_unbound < 20) {
+          ++s_unbound;
+          WA_LOG("depth: our depth texture was still bound on sampler %lu at frame start - unbound", i);
+        }
+      }
+      if (t) t->Release();
+    }
+  }
   if (g_logArmed || g_logActive)
     WA_LOG("depth at frame start: %p (ours %p, the game's %p)", cur, g_depthTo, g_depthFrom);
   if (cur) cur->Release();
 }
 
-void setDepthSubstitute(IDirect3DSurface9* from, IDirect3DSurface9* to) {
+void setDepthSubstitute(IDirect3DSurface9* from, IDirect3DSurface9* to, IDirect3DBaseTexture9* tex) {
   g_depthFrom = from;
   g_depthTo = to;
+  g_depthTexture = tex;
 }
 
 HRESULT setDepthStencilRaw(IDirect3DDevice9* dev, IDirect3DSurface9* s) {
