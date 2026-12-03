@@ -1473,6 +1473,21 @@ void Renderer::drawGrade(IDirect3DDevice9* dev, bool withGlow) {
 
 // ---------------------------------------------------------------- ambient occlusion
 void Renderer::onOpaqueDone(IDirect3DDevice9* dev) {
+  // The game draws its whole world with ZENABLE on. Off here means a state we
+  // left behind that the game's render-state cache does not know about (the
+  // lost depth after a loading screen) - say so whenever it changes.
+  {
+    DWORD z = TRUE;
+    dev->GetRenderState(D3DRS_ZENABLE, &z);
+    static bool s_zOff = false;
+    static int s_zLogs = 0;
+    if ((z == FALSE) != s_zOff && s_zLogs < 20) {
+      ++s_zLogs;
+      s_zOff = z == FALSE;
+      WA_LOG(s_zOff ? "depth: ZENABLE is OFF for the game's world draws (no depth test or write) - a leaked state"
+                    : "depth: ZENABLE on again for the game's world draws");
+    }
+  }
   flushCasters(dev);
   onOpaqueDoneAo(dev);
   // unit shadows on the opaque world only (particles, water and names come later)
@@ -2393,6 +2408,16 @@ void Renderer::render(IDirect3DDevice9* dev) {
   updateFrameState(dt);
 
   g_internal = true;
+  // Casters not drawn mid-frame (no opaque-done moment this frame, or every
+  // caster came after it - e.g. the first frames after a loading screen) are
+  // drawn here, BEFORE we save the game's state: flushCasters does its own
+  // Capture/Apply on the one state block, and inside our bracket it overwrote
+  // the game's saved state with ours (ZENABLE off). The final Apply then left
+  // ZENABLE off for good - the game caches its render states and never set it
+  // again: no depth test or write, depth 1.0 everywhere, fog over everything,
+  // transparents in front of everything, even with all effects off; only a
+  // device reset (changing MSAA) brought it back.
+  flushCasters(dev);
   m_stateBlock->Capture();
   timerBegin(m_timePasses);
   if (m_mode == 1) resolveDepth(dev);
@@ -2410,8 +2435,6 @@ void Renderer::render(IDirect3DDevice9* dev) {
       setDepthStencilRaw(dev, nullptr);
     }
     drawRays(dev);
-    // shadows / water normally ran mid-frame; what did not run yet runs here
-    flushCasters(dev);  // casters not drawn mid-frame (no opaque-done moment this frame)
     if (frameLoggedThisFrame()) {
       WA_LOG("end of frame: frame %u, bed frame %u, surface frame %u, water pass frame %u, depth mode %d", c.frameId,
              m_bedFrame, m_surfFrame, m_waterPassFrame, m_mode);
