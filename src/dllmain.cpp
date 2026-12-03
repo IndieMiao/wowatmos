@@ -118,6 +118,7 @@ int __fastcall hkRenderWorld(void* self, void* /*edx*/) {
     }
   }
 
+  wa::checkDepthBinding(dev);
   wa::worldBegin();
   wa::g_inWorld = true;
   int result = oRenderWorld(self);

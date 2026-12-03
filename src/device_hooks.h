@@ -137,6 +137,8 @@ void setBlobCallback(BlobCallback cb);
 
 using ResetCallback = void (*)(IDirect3DDevice9* dev, bool after, HRESULT result);
 void setResetCallback(ResetCallback cb);
+// Start of a world frame: make sure the game draws into our readable depth buffer.
+void checkDepthBinding(IDirect3DDevice9* dev);
 
 bool isPerspective(const D3DMATRIX& m);
 

@@ -675,7 +675,17 @@ bool isPerspective(const D3DMATRIX& m) {
 void hookDevice(IDirect3DDevice9* dev) {
   static void** s_vtbl = nullptr;
   void** vtbl = *reinterpret_cast<void***>(dev);
-  if (vtbl == s_vtbl) return;
+  const DeviceSlots& s0 = g_deviceSlots;
+  // Same vtable and our hooks still in place: nothing to do. Someone may put
+  // the original functions back (after a teleport the depth swap stopped
+  // working once): check a sentinel slot every frame and patch again.
+  if (vtbl == s_vtbl) {
+    if (vtbl[s0.SetDepthStencilSurface] == reinterpret_cast<void*>(&hkSetDepthStencilSurface) &&
+        vtbl[s0.DrawIndexedPrimitive] == reinterpret_cast<void*>(&hkDrawIndexedPrimitive))
+      return;
+    WA_LOG("hooks: our device hooks were replaced (SetDepthStencilSurface %p, DIP %p), patching again",
+           vtbl[s0.SetDepthStencilSurface], vtbl[s0.DrawIndexedPrimitive]);
+  }
   s_vtbl = vtbl;
 
   const DeviceSlots& s = g_deviceSlots;
@@ -698,6 +708,30 @@ void hookDevice(IDirect3DDevice9* dev) {
 }
 
 void setResetCallback(ResetCallback cb) { g_resetCb = cb; }
+
+// Start of a world frame: the game must be drawing into our readable depth
+// buffer. If its own one is bound again (it bypassed or outlived our
+// substitution), put ours back; anything else is logged once per change.
+void checkDepthBinding(IDirect3DDevice9* dev) {
+  if (!g_depthTo) return;
+  IDirect3DSurface9* cur = nullptr;
+  dev->GetDepthStencilSurface(&cur);
+  static IDirect3DSurface9* s_lastOdd = nullptr;
+  static int s_swaps = 0;
+  if (cur == g_depthFrom) {
+    oSetDepthStencilSurface(dev, g_depthTo);
+    if (s_swaps < 20) {
+      ++s_swaps;
+      WA_LOG("depth: the game's own depth buffer %p was bound again, our readable one %p put back", cur, g_depthTo);
+    }
+  } else if (cur != g_depthTo && cur != s_lastOdd) {
+    s_lastOdd = cur;
+    WA_LOG("depth: unexpected depth buffer %p bound (ours %p, the game's %p)", cur, g_depthTo, g_depthFrom);
+  }
+  if (g_logArmed || g_logActive)
+    WA_LOG("depth at frame start: %p (ours %p, the game's %p)", cur, g_depthTo, g_depthFrom);
+  if (cur) cur->Release();
+}
 
 void setDepthSubstitute(IDirect3DSurface9* from, IDirect3DSurface9* to) {
   g_depthFrom = from;
