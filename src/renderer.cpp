@@ -386,6 +386,8 @@ void Renderer::releaseDefaultPool() {
   m_bedFrame = ~0u;
   safeRelease(m_surfSurf);
   safeRelease(m_surfTex);
+  safeRelease(m_probeSurf);
+  safeRelease(m_probeTex);
   m_surfFrame = ~0u;
   safeRelease(m_maskSurf);
   safeRelease(m_maskTex);
@@ -1830,6 +1832,37 @@ void Renderer::onWaterDone(IDirect3DDevice9* dev) {
   ++m_timeWater.cpuSamples;
 }
 
+void Renderer::probeDepth(IDirect3DDevice9* dev, IDirect3DTexture9* r32f, const char* name) {
+  if (!r32f) {
+    WA_LOG("depth probe %s: no texture", name);
+    return;
+  }
+  IDirect3DSurface9* src = nullptr;
+  IDirect3DSurface9* sys = nullptr;
+  D3DSURFACE_DESC d{};
+  if (FAILED(r32f->GetSurfaceLevel(0, &src)) || !src) return;
+  src->GetDesc(&d);
+  if (SUCCEEDED(dev->CreateOffscreenPlainSurface(d.Width, d.Height, d.Format, D3DPOOL_SYSTEMMEM, &sys, nullptr)) &&
+      SUCCEEDED(dev->GetRenderTargetData(src, sys))) {
+    D3DLOCKED_RECT lr;
+    if (SUCCEEDED(sys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) {
+      const float pts[5][2] = {{0.5f, 0.5f}, {0.5f, 0.8f}, {0.25f, 0.65f}, {0.75f, 0.65f}, {0.5f, 0.2f}};
+      float v[5];
+      for (int i = 0; i < 5; ++i) {
+        UINT x = UINT(pts[i][0] * (d.Width - 1)), y = UINT(pts[i][1] * (d.Height - 1));
+        v[i] = *reinterpret_cast<const float*>(static_cast<const char*>(lr.pBits) + y * lr.Pitch + x * 4);
+      }
+      sys->UnlockRect();
+      WA_LOG("depth probe %s: centre %.6f, low %.6f, left %.6f, right %.6f, top %.6f", name, v[0], v[1], v[2], v[3],
+             v[4]);
+    }
+  } else {
+    WA_LOG("depth probe %s: read back failed", name);
+  }
+  if (sys) sys->Release();
+  src->Release();
+}
+
 bool Renderer::copyDepth(IDirect3DDevice9* dev, IDirect3DTexture9*& tex, IDirect3DSurface9*& surf) {
   if (!tex) {
     if (FAILED(dev->CreateTexture(m_depthW, m_depthH, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT, &tex,
@@ -1907,7 +1940,11 @@ void Renderer::restoreDepthAfterWater(IDirect3DDevice9* dev) {
   m_stateBlock->Apply();
   if (ds) ds->Release();
   rt->Release();
-  if (frameLogActiveNow()) WA_LOG("water done: depth with water kept for the fog, bed depth restored");
+  if (frameLogActiveNow()) {
+    WA_LOG("water done: depth with water kept for the fog, bed depth restored");
+    probeDepth(dev, m_bedTex, "bed (before the water)");
+    probeDepth(dev, m_surfTex, "surface (with the water)");
+  }
 }
 
 void Renderer::drawRays(IDirect3DDevice9* dev) {
@@ -2377,6 +2414,13 @@ void Renderer::render(IDirect3DDevice9* dev) {
     drawRays(dev);
     // shadows / water normally ran mid-frame; what did not run yet runs here
     flushCasters(dev);  // casters not drawn mid-frame (no opaque-done moment this frame)
+    if (frameLoggedThisFrame()) {
+      WA_LOG("end of frame: frame %u, bed frame %u, surface frame %u, water pass frame %u, depth mode %d", c.frameId,
+             m_bedFrame, m_surfFrame, m_waterPassFrame, m_mode);
+      if (m_copyPs && m_depthTex && copyDepth(dev, m_probeTex, m_probeSurf)) probeDepth(dev, m_probeTex, "end of frame");
+      m_stateBlock->Apply();
+      setDepthStencilRaw(dev, nullptr);
+    }
     if (g_cfg.glowBeforeFog) glowCapture(dev);
     if (g_cfg.debugView != 7 && g_cfg.debugView != 8 && g_cfg.debugView != 9)
       drawFog(dev, kPassShadow | kPassWater | kPassFog);

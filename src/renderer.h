@@ -99,6 +99,10 @@ class Renderer {
   // copies the bound depth (INTZ) into an R32F target of the depth's size
   bool copyDepth(IDirect3DDevice9* dev, IDirect3DTexture9*& tex, IDirect3DSurface9*& surf);
   void restoreDepthAfterWater(IDirect3DDevice9* dev);
+  // frame log only: depth values of an R32F copy at a few screen points
+  void probeDepth(IDirect3DDevice9* dev, IDirect3DTexture9* r32f, const char* name);
+  IDirect3DTexture9* m_probeTex = nullptr;  // R32F copy of the depth at the end of a logged frame
+  IDirect3DSurface9* m_probeSurf = nullptr;
   bool computeCamera();
   void updateFrameState(float dt);
 
