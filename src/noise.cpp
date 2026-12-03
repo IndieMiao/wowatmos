@@ -57,6 +57,21 @@ std::vector<uint8_t> makeNoise3D(int size, int cells, uint32_t seed) {
   return out;
 }
 
+std::vector<uint8_t> makeFogNoise3D(int size, uint32_t seed) {
+  const std::vector<uint8_t> r = makeNoise3D(size, 8, seed);
+  const std::vector<uint8_t> g = makeNoise3D(size, 16, seed ^ 0x9e3779b9u);
+  const std::vector<uint8_t> b = makeNoise3D(size, 4, seed ^ 0x85ebca6bu);
+  const std::vector<uint8_t> a = makeNoise3D(size, 8, seed ^ 0xc2b2ae35u);
+  std::vector<uint8_t> out(r.size() * 4);
+  for (size_t i = 0; i < r.size(); ++i) {
+    out[i * 4 + 0] = b[i];
+    out[i * 4 + 1] = g[i];
+    out[i * 4 + 2] = r[i];
+    out[i * 4 + 3] = a[i];
+  }
+  return out;
+}
+
 namespace {
 
 // tileable 2D value noise in float, `cells` lattice points per repeat

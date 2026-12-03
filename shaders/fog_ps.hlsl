@@ -45,39 +45,80 @@ float groundShape(float z) {
   return exp(clamp(-c_fog0.y * max(z - c_fog0.z, -c_misc.z), -80.0, 80.0));
 }
 
-// Fog patches: two octaves of the noise volume, world-anchored, drifting.
-// Returns a density multiplier with mean ~1: 1 - a + 2a * n.
-float noiseAt(float3 p) {
-  float3 q = p * c_noise0.x * float3(1.0, 1.0, c_noise0.y) + c_noise1.xyz;
-  float n = tex3Dlod(s_noise, float4(q, 0)).r;
-  float d = tex3Dlod(s_noise, float4(q * 2.7 + float3(0.37, 0.71, 0.13), 0)).r;
-  n = lerp(n, d, c_noise0.w * 0.5);
-  return 1.0 - c_noise0.z + 2.0 * c_noise0.z * n;
+// Fog noise at a world point. Two fetches of the RGBA volume:
+//  - a slow, large one (half the patch frequency, drifting at a third of the
+//    wind): b = the banks that lift and lower the fog top, a/r = a domain warp,
+//    so the patches deform as they drift instead of sliding past rigidly;
+//  - the patches themselves at the warped point: r + the detail octave g,
+//    pushed through a smoothstep (edge sharpness) around the mean.
+// Returns (density multiplier of the patches, mean ~1; swing of the fog top in yards).
+float2 fogNoise(float3 p) {
+  float3 q0 = p * c_noise0.x * float3(1.0, 1.0, c_noise0.y);
+  float4 w = tex3Dlod(s_noise, float4(q0 * 0.5 + c_noise1.xyz * 0.33 + float3(0.31, 0.17, 0.53), 0));
+  float3 warp = float3(w.a - 0.5, w.r - 0.5, 0.0) * (1.4 / 8.0);  // up to ~0.7 patch
+  float4 n = tex3Dlod(s_noise, float4(q0 + c_noise1.xyz + warp, 0));
+  float detail = c_noise0.w * 0.6;
+  float f = (n.r + n.g * detail) / (1.0 + detail);
+  float s = smoothstep(0.5 - c_noise2.x, 0.5 + c_noise2.x, f);
+  float patchy = 1.0 - c_noise0.z + 2.0 * c_noise0.z * s;
+  return float2(patchy, (w.b * 2.0 - 1.0) * c_noise2.y);
 }
 
-#define NOISE_SAMPLES 6
+// Swing of the fog top alone (one fetch): for the far part of a ray.
+float fogSwing(float3 p) {
+  float3 q0 = p * c_noise0.x * float3(1.0, 1.0, c_noise0.y);
+  return (tex3Dlod(s_noise, float4(q0 * 0.5 + c_noise1.xyz * 0.33 + float3(0.31, 0.17, 0.53), 0)).b * 2.0 - 1.0) *
+         c_noise2.y;
+}
 
-// The ground layer's optical depth stays analytic; the noise scales it by the
-// density-weighted average of the patches met along the ray. Samples bunch up
-// near the camera, where patches are big on screen.
-float noiseFactor(float3 p0, float3 dir, float len, float jitter) {
-  if (c_noise0.z <= 0.001 || len <= 0.0) return 1.0;
-  float sumW = 1e-6, sumN = 0.0;
-  [unroll] for (int i = 0; i < NOISE_SAMPLES; ++i) {
-    float u = (i + jitter) / NOISE_SAMPLES;
-    float t = u * u * len;
-    float3 p = p0 + dir * t;
-    float w = groundShape(p.z) * (2.0 * u + 0.05);  // density x segment length (dt = 2u du)
-    sumW += w;
-    sumN += w * noiseAt(p);
+// A lifted / lowered base: an exponential profile shifted up by h yards is the
+// same profile times exp(falloff * h).
+float swingGain(float h) { return exp(clamp(c_fog0.y * h, -4.0, 4.0)); }
+
+#define NOISE_SAMPLES 8
+
+// Noise factors for the ground layer along a ray: x for its first nearLen
+// yards, where patches are big on screen and are resolved (density-weighted
+// average, samples bunched near the camera); y for the rest, where many
+// patches along the ray average out and only the large banks of the rolling
+// top remain (two points: the middle of that part and its end).
+float2 noiseFactors(float3 p0, float3 dir, float nearLen, float len, float jitter) {
+  if (c_noise0.z <= 0.001 && c_noise2.y <= 0.01) return float2(1.0, 1.0);
+  float2 r = float2(1.0, 1.0);
+  if (nearLen > 0.0) {
+    float sumW = 1e-6, sumN = 0.0;
+    [unroll] for (int i = 0; i < NOISE_SAMPLES; ++i) {
+      float u = (i + jitter) / NOISE_SAMPLES;
+      float3 p = p0 + dir * (u * u * nearLen);
+      float w = groundShape(p.z) * (2.0 * u + 0.05);  // density x segment length (dt = 2u du)
+      float2 nz = fogNoise(p);
+      sumW += w;
+      sumN += w * nz.x * swingGain(nz.y);
+    }
+    r.x = sumN / sumW;
   }
-  return sumN / sumW;
+  if (len > nearLen && c_noise2.y > 0.01) {
+    float far = len - nearLen;
+    r.y = 0.5 * (swingGain(fogSwing(p0 + dir * (nearLen + far * 0.5))) + swingGain(fogSwing(p0 + dir * len)));
+  }
+  return r;
 }
 
-// Both layers: the ground fog (with its noise) and the distance haze.
+// Both layers: the ground fog (with its noise) and the distance haze (with a
+// share of it).
 float opticalDepth(float3 p0, float3 dir, float len, float jitter) {
-  return layerDepth(p0, dir, len, c_fog0.x, c_fog0.y, c_fog0.z, c_misc.z) * noiseFactor(p0, dir, len, jitter) +
-         layerDepth(p0, dir, len, c_fog2.x, max(c_fog2.y, 1e-5), c_fog2.z, c_misc.z);
+  float fl = c_misc.z;
+  float nearLen = min(len, c_noise2.z);
+  float farLen = len - nearLen;
+  float3 pMid = p0 + dir * nearLen;
+  float2 nf = noiseFactors(p0, dir, nearLen, len, jitter);
+  float g0 = layerDepth(p0, dir, nearLen, c_fog0.x, c_fog0.y, c_fog0.z, fl);
+  float g1 = farLen > 0.0 ? layerDepth(pMid, dir, farLen, c_fog0.x, c_fog0.y, c_fog0.z, fl) : 0.0;
+  float hf = max(c_fog2.y, 1e-5);
+  float h0 = layerDepth(p0, dir, nearLen, c_fog2.x, hf, c_fog2.z, fl);
+  float h1 = farLen > 0.0 ? layerDepth(pMid, dir, farLen, c_fog2.x, hf, c_fog2.z, fl) : 0.0;
+  float share = c_noise2.w;
+  return g0 * nf.x + g1 * nf.y + h0 * lerp(1.0, nf.x, share) + h1 * lerp(1.0, nf.y, share);
 }
 
 float4 main(float2 vpos : VPOS) : COLOR0 {

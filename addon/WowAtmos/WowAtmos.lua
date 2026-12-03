@@ -47,12 +47,16 @@ local GROUPS = {
   },
   {
     name = "Fog patches",
-    desc = "3D noise in the ground fog: thicker and thinner patches drifting on the wind.",
+    desc = "3D noise in the ground fog: thicker and thinner patches drifting on the wind, and a fog top that rises and sinks over large banks.",
     sliders = {
       { "fog.noiseAmount",    "Amount",                 0,     1,     0.05 },
       { "fog.noiseScale",     "Patch size (yards)",     5,     300,   5 },
       { "fog.noiseFlatten",   "Flatness",               0.5,   8,     0.25 },
       { "fog.noiseDetail",    "Detail",                 0,     1,     0.05 },
+      { "fog.noiseContrast",  "Edge sharpness",         0,     1,     0.05 },
+      { "fog.noiseHeight",    "Rolling top (yards)",    0,     60,    1 },
+      { "fog.noiseDistance",  "Visible to (yards)",     50,    1500,  25 },
+      { "fog.noiseHaze",      "Also in the haze",       0,     1,     0.05 },
       { "fog.noiseWindDir",   "Wind direction",         0,     360,   5 },
       { "fog.noiseWindSpeed", "Wind speed (yards/s)",   0,     20,    0.5 },
     },

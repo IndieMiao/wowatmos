@@ -48,7 +48,8 @@ float4 c_sunScreen : register(c21);  // sun position (render target uv), aspect,
 sampler2D s_rays : register(s1);   // quarter-size god rays
 float4 c_noise0 : register(c22);   // 1/(patch size * 8), flatten, amount, detail weight
 float4 c_noise1 : register(c23);   // wind drift xyz (texture units)
-sampler3D s_noise : register(s2);  // 64^3 tileable value noise, 8 cells per repeat
+float4 c_noise2 : register(c24);   // patch edge half width, fog-top swing (yards), resolved distance (yards), haze share
+sampler3D s_noise : register(s2);  // 64^3 tileable noise: r patches (8 cells), g detail (16), b banks (4), a warp (8)
 
 sampler2D s_depth : register(s0);  // INTZ depth, point sampled
 sampler2D s_mask : register(s4);   // r = water surfaces, g = name text (when c_misc.w = 1)

@@ -233,17 +233,18 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
   if (FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(g_grade_ps), &m_gradePs)))
     WA_LOG("renderer: grading shader failed, grading off");
 
-  // 64^3 tileable value noise for the fog patches (L8, managed: survives Reset)
+  // 64^3 tileable noise for the fog (A8R8G8B8, managed: survives Reset):
+  // r patches, g detail, b large banks (the rolling fog top), a domain warp
   {
     const int n = 64;
-    std::vector<uint8_t> data = makeNoise3D(n, 8, 0x5eed1234u);
-    if (SUCCEEDED(dev->CreateVolumeTexture(n, n, n, 1, 0, D3DFMT_L8, D3DPOOL_MANAGED, &m_noiseTex, nullptr))) {
+    std::vector<uint8_t> data = makeFogNoise3D(n, 0x5eed1234u);
+    if (SUCCEEDED(dev->CreateVolumeTexture(n, n, n, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &m_noiseTex, nullptr))) {
       D3DLOCKED_BOX box;
       if (SUCCEEDED(m_noiseTex->LockBox(0, &box, nullptr, 0))) {
         for (int z = 0; z < n; ++z)
           for (int y = 0; y < n; ++y)
             std::memcpy(static_cast<uint8_t*>(box.pBits) + z * box.SlicePitch + y * box.RowPitch,
-                        &data[(size_t(z) * n + y) * n], n);
+                        &data[((size_t(z) * n + y) * n) * 4], size_t(n) * 4);
         m_noiseTex->UnlockBox(0);
       }
     } else {
@@ -2042,7 +2043,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   const WorldCapture& c = g_capture;
   const D3DVIEWPORT9& vp = c.viewport;
 
-  float consts[24][4] = {};
+  float consts[25][4] = {};
   // inverse view rotation = transpose of the rotation part
   for (int r = 0; r < 3; ++r)
     for (int k = 0; k < 3; ++k) consts[r][k] = m_viewRot.m[k][r];
@@ -2103,6 +2104,11 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     consts[23][0] = m_noiseOffset[0];
     consts[23][1] = m_noiseOffset[1];
     consts[23][2] = float(m_time * 0.01 - std::floor(m_time * 0.01));  // slow churn in z
+    // contrast 0..1 -> half width of the smoothstep around the mean (0.5 soft .. 0.08 crisp edges)
+    consts[24][0] = 0.5f - 0.42f * clampf(g_cfg.fogNoiseContrast, 0.f, 1.f);
+    consts[24][1] = m_noiseTex ? clampf(g_cfg.fogNoiseHeight, 0.f, 200.f) : 0.f;
+    consts[24][2] = clampf(g_cfg.fogNoiseDistance, 20.f, 3000.f);
+    consts[24][3] = clampf(g_cfg.fogNoiseHaze, 0.f, 1.f);
   }
 
   consts[18][0] = g_cfg.fog2Density;
@@ -2150,7 +2156,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   dev->SetVertexShader(m_vs);
   dev->SetPixelShader(m_fogPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
-  dev->SetPixelShaderConstantF(0, &consts[0][0], 24);
+  dev->SetPixelShaderConstantF(0, &consts[0][0], 25);
   {
     // c36: horizon band on far surfaces; c37: water haze extras
     const float gd = g_cfg.hazeGroundDistance > 50.f ? g_cfg.hazeGroundDistance : 50.f;

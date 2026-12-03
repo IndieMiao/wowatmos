@@ -29,6 +29,10 @@ struct Config {
   float fogNoiseFlatten = 2.5f;   // patches are this many times wider than tall
   float fogNoiseDetail = 0.4f;    // 0..1: weight of the smaller second octave
   float fogNoiseWindDir = 45.0f;  // degrees the wind blows toward: 0 north, 90 east
+  float fogNoiseContrast = 0.5f;  // 0..1: soft blobs .. patches with defined edges
+  float fogNoiseHeight = 10.0f;   // yards the fog top rises and sinks over large banks
+  float fogNoiseDistance = 400.0f; // yards over which the patches are resolved (farther they average out)
+  float fogNoiseHaze = 0.0f;      // 0..1: share of the noise also given to the distance haze ([fog2])
   float fogNoiseWindSpeed = 1.5f; // yards per second    // yards under the base height where the fog stops getting thicker
   float fogMaxOpacity = 0.95f;   // 0..1 cap so far terrain never vanishes completely
   float fogMaxDistance = 2000.0f; // yards; beyond this the game's own fog is the far wall
