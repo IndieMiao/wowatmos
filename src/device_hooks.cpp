@@ -260,6 +260,7 @@ void logDraw(IDirect3DDevice9* dev, const char* kind, D3DPRIMITIVETYPE type, UIN
   IDirect3DPixelShader9* ps = nullptr;
   IDirect3DVertexDeclaration9* decl = nullptr;
   IDirect3DSurface9* rt = nullptr;
+  IDirect3DSurface9* dsNow = nullptr;
   IDirect3DBaseTexture9* tex0 = nullptr;
   D3DMATRIX world{}, view{}, proj{};
   D3DVIEWPORT9 vp{};
@@ -269,6 +270,7 @@ void logDraw(IDirect3DDevice9* dev, const char* kind, D3DPRIMITIVETYPE type, UIN
   dev->GetVertexShader(&vs);
   dev->GetPixelShader(&ps);
   dev->GetRenderTarget(0, &rt);
+  dev->GetDepthStencilSurface(&dsNow);
   dev->GetTexture(0, &tex0);
   dev->GetRenderState(D3DRS_ZENABLE, &z);
   dev->GetRenderState(D3DRS_ZWRITEENABLE, &zw);
@@ -285,10 +287,10 @@ void logDraw(IDirect3DDevice9* dev, const char* kind, D3DPRIMITIVETYPE type, UIN
   dev->GetTransform(D3DTS_PROJECTION, &proj);
   dev->GetViewport(&vp);
 
-  WA_LOG("draw %4d %-6s %-9s prims=%-5u verts=%-5u fvf=%03X decl=%p vs=%p ps=%p rt=%p tex0=%p "
+  WA_LOG("draw %4d %-6s %-9s prims=%-5u verts=%-5u fvf=%03X decl=%p vs=%p ps=%p rt=%p ds=%p tex0=%p "
          "z=%lu zw=%lu ab=%lu(%lu,%lu) at=%lu/%lu fog=%lu cull=%lu light=%lu proj=%s "
          "world.T=(%.1f %.1f %.1f) view.T=(%.1f %.1f %.1f) vp=%lu,%lu %lux%lu z%.2f-%.2f",
-         g_logDraws, kind, primName(type), prims, verts, fvf, decl, vs, ps, rt, tex0,
+         g_logDraws, kind, primName(type), prims, verts, fvf, decl, vs, ps, rt, dsNow, tex0,
          z, zw, ab, src, dst, at, aref, fog, cull, light, isPerspective(proj) ? "persp" : "ortho",
          world._41, world._42, world._43, view._41, view._42, view._43,
          vp.X, vp.Y, vp.Width, vp.Height, vp.MinZ, vp.MaxZ);
@@ -304,6 +306,7 @@ void logDraw(IDirect3DDevice9* dev, const char* kind, D3DPRIMITIVETYPE type, UIN
   if (vs) vs->Release();
   if (ps) ps->Release();
   if (rt) rt->Release();
+  if (dsNow) dsNow->Release();
   if (tex0) tex0->Release();
 }
 
@@ -588,7 +591,7 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
     // no depth write) leave the river bed in the depth buffer, so the fog
     // would measure to the bottom. Let them write depth.
     // (frame log, Stranglethorn river: 66 such draws, all triangle strips)
-    if (nv == 81 && t == D3DPT_TRIANGLESTRIP && !g_zWrite && g_alphaBlend && g_cfg.waterDepth &&
+    if (nv == 81 && t == D3DPT_TRIANGLESTRIP && !g_zWrite && g_alphaBlend && g_cfg.enabled && g_cfg.waterDepth &&
         g_curViewport.MaxZ < 0.97f) {
       ++g_waterDraws;
       g_waterSeen = true;

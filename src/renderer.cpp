@@ -2320,7 +2320,17 @@ void Renderer::render(IDirect3DDevice9* dev) {
     m_timingLogAt = t + 10.0;
   }
 
-  if (!g_cfg.enabled || !g_cfg.fogEnabled) return;
+  // All effects off: give the game its own depth buffer back, so it renders
+  // exactly as without wowatmos (turning them on again swaps afresh - which
+  // also recovers from a lost swap, e.g. after a teleport).
+  if (!g_cfg.enabled) {
+    if (m_depthTex && dev == m_dev) {
+      releaseDefaultPool();
+      WA_LOG("renderer: effects off, the game's own depth buffer is back");
+    }
+    return;
+  }
+  if (!g_cfg.fogEnabled) return;
   if (!initDevice(dev)) return;
 
   WorldCapture& c = g_capture;
