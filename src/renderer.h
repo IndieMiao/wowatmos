@@ -164,8 +164,10 @@ class Renderer {
   float m_lRight[3], m_lUp[3], m_lFwd[3], m_lCenter[3], m_lToward[3];
   float m_lightVis = 1.f;  // shadow visibility from the real light height (before the minimum elevation)
   float m_lRange = 40.f, m_lDepth = 100.f;
+  float m_mapCenter[2] = {0.f, 0.f};  // world xy of the shadow map centre (blob fade)
+  bool m_mapCenterOk = false;
   float m_casterProj[4][4] = {};             // c2..c5 for the casters: camera view space -> light clip
-  static constexpr int kMaxUnits = 128;
+  static constexpr int kMaxUnits = 256;
   float m_unitPos[kMaxUnits][3];  // world feet position
   float m_unitRadius[kMaxUnits];
   float m_shadowCam[3] = {0, 0, 0};  // camera position of this shadow frame

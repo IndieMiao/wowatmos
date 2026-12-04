@@ -75,7 +75,9 @@ bool groundBelow(const Vec3& p, float& groundZ) {
   return false;
 }
 
-int listUnits(UnitInfo* out, int maxCount) {
+int listUnits(UnitInfo* out, int maxCount) { return listUnitsNear(0.f, 0.f, -1.f, out, maxCount); }
+
+int listUnitsNear(float cx, float cy, float radius, UnitInfo* out, int maxCount) {
   // object manager walk, as in UnitXP_SP3 targeting.cpp
   uintptr_t objects = *reinterpret_cast<uintptr_t*>(0xB41414);
   if (!valid(objects)) return 0;
@@ -90,6 +92,11 @@ int listUnits(UnitInfo* out, int maxCount) {
       if (valid(fn)) {
         Vec3 p{};
         reinterpret_cast<UnitGetPositionFn>(fn)(i, &p);
+        const float dx = p.x - cx, dy = p.y - cy;
+        if (radius >= 0.f && dx * dx + dy * dy > radius * radius) {
+          i = *reinterpret_cast<uintptr_t*>(*reinterpret_cast<intptr_t*>(objects + 0xA4) + i + 4);
+          continue;
+        }
         float r = 0.f;
         uintptr_t attr = *reinterpret_cast<uintptr_t*>(i + 0x110);
         if (valid(attr)) r = *reinterpret_cast<float*>(attr + 0x1EC);

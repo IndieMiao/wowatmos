@@ -88,7 +88,8 @@ local GROUPS = {
     checks = { { "shadow.enabled", "Enabled" }, { "shadow.allModels", "All models cast (scenery too)" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" } },
     sliders = {
       { "shadow.strength",   "Strength",               0,     1,     0.05 },
-      { "shadow.range",      "Range (yards)",          10,    120,   5 },
+      { "shadow.range",      "Range (yards)",          10,    200,   5 },
+      { "shadow.maxUnits",   "Max units",              8,     256,   4 },
       { "shadow.softness",   "Softness (texels)",      0,     6,     0.25 },
       { "shadow.bias",       "Bias (yards)",           0,     0.5,   0.01 },
       { "shadow.reach",      "Reach below unit (yards)", 1,   20,    0.5 },

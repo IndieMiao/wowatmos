@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 #include <cstring>
@@ -853,7 +854,9 @@ float Renderer::blobKeep(const float center[3]) const {
   // same fades as the receiver pass: light height, indoors, ground distance
   const float vis = smoothstepf(0.05f, 0.2f, L[2]) * m_outdoor;
   const float range = g_cfg.shadowRange > 5.f ? g_cfg.shadowRange : 5.f;
-  float dx = cam.x + center[0] - player.x, dy = cam.y + center[1] - player.y;
+  // distance from the shadow map's centre (half a range ahead of the player)
+  const float ox = m_mapCenterOk ? m_mapCenter[0] : player.x, oy = m_mapCenterOk ? m_mapCenter[1] : player.y;
+  float dx = cam.x + center[0] - ox, dy = cam.y + center[1] - oy;
   float ground = clampf((1.f - std::sqrt(dx * dx + dy * dy) / range) * 5.f, 0.f, 1.f);
   return 1.f - ground * vis;
 }
@@ -931,8 +934,14 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   m_lRange = g_cfg.shadowRange > 5.f ? g_cfg.shadowRange : 5.f;
   m_lDepth = m_lRange * 2.5f;
 
-  // centre on the player, held on whole texels so the edges don't crawl as you move
-  float c[3] = {player.x, player.y, player.z};
+  // Centre half a range ahead of the player, the way the camera looks (its
+  // level part): centred on the player, half the map covered the ground
+  // behind the camera. Held on whole texels so the edges don't crawl.
+  const float ahead = 0.5f * m_lRange;
+  float c[3] = {player.x + camView._13 * ahead, player.y + camView._23 * ahead, player.z};
+  m_mapCenter[0] = c[0];
+  m_mapCenter[1] = c[1];
+  m_mapCenterOk = true;
   float texel = 2.f * m_lRange / float(size);
   float cx = c[0] * r[0] + c[1] * r[1] + c[2] * r[2];
   float cy = c[0] * u[0] + c[1] * u[1] + c[2] * u[2];
@@ -962,14 +971,22 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   m_casterProj[2][3] = (b[2] + m_lDepth) * sz;
   m_casterProj[3][3] = 1.f;
 
-  // units near the player, in view space
+  // units on the map (within 1.3x the range of its centre); in a crowd only the
+  // shadow.maxUnits nearest the camera, which bounds the caster draws per frame
   game::UnitInfo units[kMaxUnits];
-  int n = game::listUnits(units, kMaxUnits);
+  int n = game::listUnitsNear(c[0], c[1], m_lRange * 1.3f, units, kMaxUnits);
+  const int maxUnits = g_cfg.shadowMaxUnits < 8 ? 8 : (g_cfg.shadowMaxUnits > kMaxUnits ? kMaxUnits : g_cfg.shadowMaxUnits);
+  if (n > maxUnits) {
+    auto camDist2 = [&](const game::UnitInfo& a) {
+      const float dx = a.pos.x - cam.x, dy = a.pos.y - cam.y, dz = a.pos.z - cam.z;
+      return dx * dx + dy * dy + dz * dz;
+    };
+    std::nth_element(units, units + maxUnits, units + n,
+                     [&](const game::UnitInfo& a, const game::UnitInfo& b) { return camDist2(a) < camDist2(b); });
+    n = maxUnits;
+  }
   m_unitN = 0;
-  const float reach2 = (m_lRange * 1.3f) * (m_lRange * 1.3f);
   for (int i = 0; i < n; ++i) {
-    float dx = units[i].pos.x - player.x, dy = units[i].pos.y - player.y;
-    if (dx * dx + dy * dy > reach2) continue;
     m_unitPos[m_unitN][0] = units[i].pos.x;
     m_unitPos[m_unitN][1] = units[i].pos.y;
     m_unitPos[m_unitN][2] = units[i].pos.z;

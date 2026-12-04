@@ -40,6 +40,10 @@ struct UnitInfo {
 
 // Visible units, up to maxCount; returns how many were written.
 int listUnits(UnitInfo* out, int maxCount);
+// Same walk, but only units within `radius` yards (horizontally) of (cx, cy):
+// the cap counts only those, so a crowded object list can't crowd out the
+// units next to you.
+int listUnitsNear(float cx, float cy, float radius, UnitInfo* out, int maxCount);
 
 // The game window is the foreground window (hotkeys only then).
 bool inForeground();
