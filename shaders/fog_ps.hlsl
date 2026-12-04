@@ -6,6 +6,9 @@
 
 #include "common.hlsli"
 
+sampler2D s_depthLive : register(s7);  // the live INTZ when s0 holds the depth copied at the water (c_fogDepth.x = 1)
+float4 c_fogDepth : register(c25);
+
 // Henyey-Greenstein phase function, scaled so it averages 1 over the sphere.
 float phaseHG(float cosTheta, float g) {
   float g2 = g * g;
@@ -123,6 +126,11 @@ float opticalDepth(float3 p0, float3 dir, float len, float jitter) {
 
 float4 main(float2 vpos : VPOS) : COLOR0 {
   float depth = sampleDepth(vpos);
+  // s0 is the depth with the water surfaces, copied when the water was done;
+  // models drawn after that (your character faded out near the camera, Shadow
+  // Form) are only in the live depth. Nearer of the two: on water the live one
+  // holds the bed (farther), so the surface stays.
+  if (c_fogDepth.x > 0.5) depth = min(depth, tex2Dlod(s_depthLive, float4((vpos + 0.5) * c_target.zw, 0, 0)).r);
   float2 ndc = pixelToNdc(vpos);
 
   float3 viewPos;

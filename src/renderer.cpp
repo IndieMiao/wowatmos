@@ -2352,8 +2352,25 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   }
 
   if (passes & kPassFog) {
-    if (m_surfFrame == g_capture.frameId && m_surfTex) dev->SetTexture(0, m_surfTex);
+    // The depth with the water surfaces (copied when the water was done) misses
+    // the models drawn after it - your character faded out near the camera,
+    // Shadow Form: the fog measured to the background behind them and hid them.
+    // The shader takes the nearer of that copy and the live depth.
+    const bool surf = m_surfFrame == g_capture.frameId && m_surfTex;
+    const float fd[4] = {surf ? 1.f : 0.f, 0.f, 0.f, 0.f};
+    dev->SetPixelShaderConstantF(25, fd, 1);
+    if (surf) {
+      dev->SetTexture(0, m_surfTex);
+      dev->SetTexture(7, m_depthTex);
+      dev->SetSamplerState(7, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+      dev->SetSamplerState(7, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+      dev->SetSamplerState(7, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+      dev->SetSamplerState(7, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+      dev->SetSamplerState(7, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+      dev->SetSamplerState(7, D3DSAMP_SRGBTEXTURE, FALSE);
+    }
     dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+    if (surf) dev->SetTexture(7, nullptr);
   }
 }
 
