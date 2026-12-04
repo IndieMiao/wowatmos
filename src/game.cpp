@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+
 #include "log.h"
 
 namespace wa::game {
@@ -75,16 +77,22 @@ bool groundBelow(const Vec3& p, float& groundZ) {
   return false;
 }
 
-int listUnits(UnitInfo* out, int maxCount) { return listUnitsNear(0.f, 0.f, -1.f, out, maxCount); }
+int listUnits(UnitInfo* out, int maxCount) { return listUnitsNear(0.f, 0.f, -1.f, nullptr, out, maxCount); }
 
-int listUnitsNear(float cx, float cy, float radius, UnitInfo* out, int maxCount) {
+int listUnitsNear(float cx, float cy, float radius, const Vec3* nearTo, UnitInfo* out, int maxCount) {
   // object manager walk, as in UnitXP_SP3 targeting.cpp
   uintptr_t objects = *reinterpret_cast<uintptr_t*>(0xB41414);
-  if (!valid(objects)) return 0;
+  if (!valid(objects) || maxCount <= 0) return 0;
   uintptr_t i = *reinterpret_cast<uintptr_t*>(objects + 0xAC);
   int n = 0;
   int guard = 0;
-  while (valid(i) && n < maxCount && ++guard < 5000) {
+  // full list with nearTo: a max-heap on the distance to it (top = farthest)
+  auto dist2 = [&](const Vec3& p) {
+    const float dx = p.x - nearTo->x, dy = p.y - nearTo->y, dz = p.z - nearTo->z;
+    return dx * dx + dy * dy + dz * dz;
+  };
+  auto nearer = [&](const UnitInfo& a, const UnitInfo& b) { return dist2(a.pos) < dist2(b.pos); };
+  while (valid(i) && (nearTo || n < maxCount) && ++guard < 5000) {
     int type = *reinterpret_cast<int*>(i + 0x14);
     if (type == 3 || type == 4) {
       uintptr_t vtbl = *reinterpret_cast<uintptr_t*>(i);
@@ -100,7 +108,15 @@ int listUnitsNear(float cx, float cy, float radius, UnitInfo* out, int maxCount)
         float r = 0.f;
         uintptr_t attr = *reinterpret_cast<uintptr_t*>(i + 0x110);
         if (valid(attr)) r = *reinterpret_cast<float*>(attr + 0x1EC);
-        out[n++] = UnitInfo{p, r, type};
+        const UnitInfo u{p, r, type};
+        if (n < maxCount) {
+          out[n++] = u;
+          if (nearTo && n == maxCount) std::make_heap(out, out + n, nearer);
+        } else if (dist2(p) < dist2(out[0].pos)) {  // (only reached with nearTo)
+          std::pop_heap(out, out + n, nearer);
+          out[n - 1] = u;
+          std::push_heap(out, out + n, nearer);
+        }
       }
     }
     i = *reinterpret_cast<uintptr_t*>(*reinterpret_cast<intptr_t*>(objects + 0xA4) + i + 4);

@@ -7,7 +7,7 @@
 #include "common.hlsli"
 
 sampler2D s_depthLive : register(s7);  // the live INTZ when s0 holds the depth copied at the water (c_fogDepth.x = 1)
-float4 c_fogDepth : register(c25);
+float4 c_fogDepth : register(c25);  // x: s7 holds the live depth; y: 1 / mean gain of the rolling top
 
 // Henyey-Greenstein phase function, scaled so it averages 1 over the sphere.
 float phaseHG(float cosTheta, float g) {
@@ -49,15 +49,15 @@ float groundShape(float z) {
 }
 
 // Fog noise at a world point. Two fetches of the RGBA volume:
-//  - a slow, large one (half the patch frequency, drifting at a third of the
-//    wind): b = the banks that lift and lower the fog top, a/r = a domain warp,
+//  - a slow, large one (half the patch frequency, drifting at exactly a third of
+//    the wind: the drift wraps at 3): b = the banks that lift and lower the fog top, a/r = a domain warp,
 //    so the patches deform as they drift instead of sliding past rigidly;
 //  - the patches themselves at the warped point: r + the detail octave g,
 //    pushed through a smoothstep (edge sharpness) around the mean.
 // Returns (density multiplier of the patches, mean ~1; swing of the fog top in yards).
 float2 fogNoise(float3 p) {
   float3 q0 = p * c_noise0.x * float3(1.0, 1.0, c_noise0.y);
-  float4 w = tex3Dlod(s_noise, float4(q0 * 0.5 + c_noise1.xyz * 0.33 + float3(0.31, 0.17, 0.53), 0));
+  float4 w = tex3Dlod(s_noise, float4(q0 * 0.5 + c_noise1.xyz * (1.0 / 3.0) + float3(0.31, 0.17, 0.53), 0));
   float3 warp = float3(w.a - 0.5, w.r - 0.5, 0.0) * (1.4 / 8.0);  // up to ~0.7 patch
   float4 n = tex3Dlod(s_noise, float4(q0 + c_noise1.xyz + warp, 0));
   float detail = c_noise0.w * 0.6;
@@ -70,13 +70,13 @@ float2 fogNoise(float3 p) {
 // Swing of the fog top alone (one fetch): for the far part of a ray.
 float fogSwing(float3 p) {
   float3 q0 = p * c_noise0.x * float3(1.0, 1.0, c_noise0.y);
-  return (tex3Dlod(s_noise, float4(q0 * 0.5 + c_noise1.xyz * 0.33 + float3(0.31, 0.17, 0.53), 0)).b * 2.0 - 1.0) *
+  return (tex3Dlod(s_noise, float4(q0 * 0.5 + c_noise1.xyz * (1.0 / 3.0) + float3(0.31, 0.17, 0.53), 0)).b * 2.0 - 1.0) *
          c_noise2.y;
 }
 
 // A lifted / lowered base: an exponential profile shifted up by h yards is the
 // same profile times exp(falloff * h).
-float swingGain(float h) { return exp(clamp(c_fog0.y * h, -4.0, 4.0)); }
+float swingGain(float h) { return exp(clamp(c_fog0.y * h, -4.0, 4.0)) * c_fogDepth.y; }
 
 #define NOISE_SAMPLES 8
 

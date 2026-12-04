@@ -166,6 +166,8 @@ class Renderer {
   float m_lRange = 40.f, m_lDepth = 100.f;
   float m_mapCenter[2] = {0.f, 0.f};  // world xy of the shadow map centre (blob fade)
   bool m_mapCenterOk = false;
+  float m_fogNoise2[4] = {0.5f, 0.f, 400.f, 0.f};  // c24 of the fog pass (re-uploaded: the water pass shares c24..c29)
+  float m_fogSwingNorm = 1.f;                        // 1 / mean gain of the rolling fog top
   float m_casterProj[4][4] = {};             // c2..c5 for the casters: camera view space -> light clip
   static constexpr int kMaxUnits = 256;
   float m_unitPos[kMaxUnits][3];  // world feet position

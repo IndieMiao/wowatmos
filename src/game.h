@@ -40,10 +40,11 @@ struct UnitInfo {
 
 // Visible units, up to maxCount; returns how many were written.
 int listUnits(UnitInfo* out, int maxCount);
-// Same walk, but only units within `radius` yards (horizontally) of (cx, cy):
-// the cap counts only those, so a crowded object list can't crowd out the
-// units next to you.
-int listUnitsNear(float cx, float cy, float radius, UnitInfo* out, int maxCount);
+// Same walk, but only units within `radius` yards (horizontally) of (cx, cy).
+// With `nearTo`, a full list keeps the maxCount units nearest to that point
+// (walk order is arbitrary: in a crowd the units next to you must not be the
+// ones dropped); without it the walk stops when the list is full.
+int listUnitsNear(float cx, float cy, float radius, const Vec3* nearTo, UnitInfo* out, int maxCount);
 
 // The game window is the foreground window (hotkeys only then).
 bool inForeground();

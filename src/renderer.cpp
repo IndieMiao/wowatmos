@@ -677,7 +677,9 @@ void Renderer::updateFrameState(float dt) {
     float wx = std::cos(a), wy = -std::sin(a);
     m_noiseOffset[0] -= wx * g_cfg.fogNoiseWindSpeed * dt / scale / 8.f;
     m_noiseOffset[1] -= wy * g_cfg.fogNoiseWindSpeed * dt / scale / 8.f;
-    for (int i = 0; i < 2; ++i) m_noiseOffset[i] -= std::floor(m_noiseOffset[i]);
+    // wrap at 3, not 1: the slow layer (banks, warp) reads the drift at exactly
+    // 1/3, so it repeats every 3 - a wrap at 1 made it jump across the screen
+    for (int i = 0; i < 2; ++i) m_noiseOffset[i] -= 3.f * std::floor(m_noiseOffset[i] / 3.f);
   }
 
   // --- indoors: the client draws no sky at all there
@@ -937,7 +939,10 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   // Centre half a range ahead of the player, the way the camera looks (its
   // level part): centred on the player, half the map covered the ground
   // behind the camera. Held on whole texels so the edges don't crawl.
-  const float ahead = 0.5f * m_lRange;
+  // ...but never so far that the ground between the camera and the player
+  // drops out (a small range with the camera zoomed out)
+  const float camDistH = std::sqrt((cam.x - player.x) * (cam.x - player.x) + (cam.y - player.y) * (cam.y - player.y));
+  const float ahead = clampf(std::min(0.5f * m_lRange, m_lRange - camDistH - 5.f), 0.f, 0.5f * m_lRange);
   float c[3] = {player.x + camView._13 * ahead, player.y + camView._23 * ahead, player.z};
   m_mapCenter[0] = c[0];
   m_mapCenter[1] = c[1];
@@ -974,7 +979,7 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   // units on the map (within 1.3x the range of its centre); in a crowd only the
   // shadow.maxUnits nearest the camera, which bounds the caster draws per frame
   game::UnitInfo units[kMaxUnits];
-  int n = game::listUnitsNear(c[0], c[1], m_lRange * 1.3f, units, kMaxUnits);
+  int n = game::listUnitsNear(c[0], c[1], m_lRange * 1.3f, &cam, units, kMaxUnits);
   const int maxUnits = g_cfg.shadowMaxUnits < 8 ? 8 : (g_cfg.shadowMaxUnits > kMaxUnits ? kMaxUnits : g_cfg.shadowMaxUnits);
   if (n > maxUnits) {
     auto camDist2 = [&](const game::UnitInfo& a) {
@@ -2120,12 +2125,20 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     consts[22][3] = clampf(g_cfg.fogNoiseDetail, 0.f, 1.f);
     consts[23][0] = m_noiseOffset[0];
     consts[23][1] = m_noiseOffset[1];
-    consts[23][2] = float(m_time * 0.01 - std::floor(m_time * 0.01));  // slow churn in z
+    consts[23][2] = float(m_time * 0.01 - 3.0 * std::floor(m_time * 0.01 / 3.0));  // slow churn in z (wraps at 3, see above)
     // contrast 0..1 -> half width of the smoothstep around the mean (0.5 soft .. 0.08 crisp edges)
-    consts[24][0] = 0.5f - 0.42f * clampf(g_cfg.fogNoiseContrast, 0.f, 1.f);
-    consts[24][1] = m_noiseTex ? clampf(g_cfg.fogNoiseHeight, 0.f, 200.f) : 0.f;
-    consts[24][2] = clampf(g_cfg.fogNoiseDistance, 20.f, 3000.f);
-    consts[24][3] = clampf(g_cfg.fogNoiseHaze, 0.f, 1.f);
+    // (Amount 0 = no noise at all: no rolling top either, and the shader skips the samples)
+    const bool noiseOn = m_noiseTex && g_cfg.fogNoiseAmount > 0.001f;
+    m_fogNoise2[0] = 0.5f - 0.42f * clampf(g_cfg.fogNoiseContrast, 0.f, 1.f);
+    m_fogNoise2[1] = noiseOn ? clampf(g_cfg.fogNoiseHeight, 0.f, 200.f) : 0.f;
+    m_fogNoise2[2] = clampf(g_cfg.fogNoiseDistance, 20.f, 3000.f);
+    m_fogNoise2[3] = clampf(g_cfg.fogNoiseHaze, 0.f, 1.f);
+    for (int i = 0; i < 4; ++i) consts[24][i] = m_fogNoise2[i];
+    // The rolling top multiplies the density by exp(falloff * swing); for a swing
+    // spread over -H..H that averages sinh(k)/k (k = falloff * H) > 1, so it
+    // thickened the fog overall. Divided out in the shader.
+    const float k = clampf(g_cfg.fogFalloff * m_fogNoise2[1], 0.f, 4.f);
+    m_fogSwingNorm = k > 1e-4f ? k / std::sinh(k) : 1.f;
   }
 
   consts[18][0] = g_cfg.fog2Density;
@@ -2357,7 +2370,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     // Shadow Form: the fog measured to the background behind them and hid them.
     // The shader takes the nearer of that copy and the live depth.
     const bool surf = m_surfFrame == g_capture.frameId && m_surfTex;
-    const float fd[4] = {surf ? 1.f : 0.f, 0.f, 0.f, 0.f};
+    // c24 / c25 again: a water pass in this same call (water not done
+    // mid-frame) uploads its own constants to c24..c29
+    const float fd[4] = {surf ? 1.f : 0.f, m_fogSwingNorm, 0.f, 0.f};
+    dev->SetPixelShaderConstantF(24, m_fogNoise2, 1);
     dev->SetPixelShaderConstantF(25, fd, 1);
     if (surf) {
       dev->SetTexture(0, m_surfTex);
