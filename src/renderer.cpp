@@ -2343,8 +2343,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     const float sinElev = m_lToward[2] > 0.2f ? m_lToward[2] : 0.2f;
     const float reach = (g_cfg.shadowReach > 0.5f ? g_cfg.shadowReach : 0.5f) / sinElev / (2.f * m_lDepth);
     const bool scenery = m_sceneryFrame == g_capture.frameId && m_sceneryTex;
-    const float sceneryReachYd = g_cfg.shadowSceneryReach > g_cfg.shadowReach ? g_cfg.shadowSceneryReach : g_cfg.shadowReach;
-    const float sceneryReach = (sceneryReachYd > 0.5f ? sceneryReachYd : 0.5f) / sinElev / (2.f * m_lDepth);
+    // scenery: the longest shadow, along the light (not a height: as one, 50
+    // yards under a 20-degree sun ran 146 yards - no limit at all), never
+    // shorter than the units' reach
+    const float sceneryReach = std::max(clampf(g_cfg.shadowSceneryReach, 1.f, 500.f) / (2.f * m_lDepth), reach);
     const float sc[7][4] = {
         {m_lRight[0], m_lRight[1], m_lRight[2], 1.f / m_lRange},
         {m_lUp[0], m_lUp[1], m_lUp[2], 0.f},

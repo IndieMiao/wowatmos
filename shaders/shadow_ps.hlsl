@@ -10,7 +10,7 @@ float4 c_lFwd : register(c32);     // forward (the way the light travels) xyz, 1
 float4 c_lCenter : register(c33);  // map centre (world) xyz, depth (half range along the light)
 float4 c_lParams : register(c34);  // bias (depth units), strength, filter radius (uv), fade
 float4 c_lToward : register(c35);  // direction toward the light (world), reach (depth units)
-float4 c_lScenery : register(c36); // scenery reach (depth units), scenery map present
+float4 c_lScenery : register(c36); // scenery reach along the light (depth units), scenery map present
 
 sampler2D s_shadow : register(s7);   // INTZ shadow depth of the units, point sampled
 sampler2D s_scenery : register(s5);  // the scenery's (all models), when c_lScenery.y = 1
@@ -69,7 +69,8 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
     float sReach = c_lScenery.x;
     [unroll] for (int j = 0; j < 12; ++j) {
       float sb = ref - tex2Dlod(s_scenery, float4(offs[j], 0, 0)).r;
-      t[j] = max(t[j], sb > 0.0 ? saturate((sReach - sb) / (sReach * 0.33)) : 0.0);
+      // full up to 40% of the reach, then fading to nothing at it
+      t[j] = max(t[j], sb > 0.0 ? saturate((sReach - sb) / (sReach * 0.6)) : 0.0);
     }
   }
   float occ = 0.0;
