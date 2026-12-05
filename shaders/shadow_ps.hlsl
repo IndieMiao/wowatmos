@@ -54,21 +54,26 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   // receiver counts as occluded only within `reach` behind the occluder, fading
   // out over the last third. Scenery (all models) has its own map and a long
   // reach: a tree's crown is far above the ground it shadows.
-  float occ = 0.0;
   float ref = lz - c_lParams.x;
   float reach = c_lToward.w;
-  float sReach = c_lScenery.x;
-  bool scenery = c_lScenery.y > 0.5;
+  float2 offs[12];
+  float t[12];
   [unroll] for (int i = 0; i < 12; ++i) {
-    float2 o = mul(rot, kPoisson[i]) * c_lParams.z;
-    float behind = ref - tex2Dlod(s_shadow, float4(uv + o, 0, 0)).r;
-    float t = behind > 0.0 ? saturate((reach - behind) / (reach * 0.33)) : 0.0;
-    if (scenery) {
-      float sb = ref - tex2Dlod(s_scenery, float4(uv + o, 0, 0)).r;
-      t = max(t, sb > 0.0 ? saturate((sReach - sb) / (sReach * 0.33)) : 0.0);
-    }
-    occ += t;
+    offs[i] = uv + mul(rot, kPoisson[i]) * c_lParams.z;
+    float behind = ref - tex2Dlod(s_shadow, float4(offs[i], 0, 0)).r;
+    t[i] = behind > 0.0 ? saturate((reach - behind) / (reach * 0.33)) : 0.0;
   }
+  // the scenery map only when there is one: one real branch on a constant, so
+  // units-only shadows don't pay for its 12 reads
+  [branch] if (c_lScenery.y > 0.5) {
+    float sReach = c_lScenery.x;
+    [unroll] for (int j = 0; j < 12; ++j) {
+      float sb = ref - tex2Dlod(s_scenery, float4(offs[j], 0, 0)).r;
+      t[j] = max(t[j], sb > 0.0 ? saturate((sReach - sb) / (sReach * 0.33)) : 0.0);
+    }
+  }
+  float occ = 0.0;
+  [unroll] for (int k = 0; k < 12; ++k) occ += t[k];
   float shadow = occ / 12.0;
 
   // Fade by ground distance from the player (last 20% of the range). The map
