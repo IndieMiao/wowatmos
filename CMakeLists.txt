@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(wowatmos VERSION 0.3.7 LANGUAGES C CXX)
+project(wowatmos VERSION 0.3.8 LANGUAGES C CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR "wowatmos must be built as 32-bit (WoW.exe 1.12.1 is x86). Use the x86 VS developer environment.")
