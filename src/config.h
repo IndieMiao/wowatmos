@@ -88,6 +88,7 @@ struct Config {
   bool shadowBlobHide = true;    // never draw the game's round blob shadows (AO and unit shadows replace them)
   bool shadowBlobFade = true;    // hide the game's round blob shadows where ours are drawn, keep them beyond
   float shadowReach = 5.f;       // yards (height) below a unit its shadow can fall; deeper surfaces stay lit
+  float shadowSceneryReach = 50.f; // the same for scenery (all models): trees are tall
   float shadowMinElevation = 30.f; // degrees: shadows never fall flatter than this (shorter shadows at dawn / dusk)
   int shadowSource = 0;          // 0 = the game's light direction, 1 = the sun / moon in the sky
 

@@ -10,8 +10,10 @@ float4 c_lFwd : register(c32);     // forward (the way the light travels) xyz, 1
 float4 c_lCenter : register(c33);  // map centre (world) xyz, depth (half range along the light)
 float4 c_lParams : register(c34);  // bias (depth units), strength, filter radius (uv), fade
 float4 c_lToward : register(c35);  // direction toward the light (world), reach (depth units)
+float4 c_lScenery : register(c36); // scenery reach (depth units), scenery map present
 
-sampler2D s_shadow : register(s7);  // INTZ shadow depth, point sampled
+sampler2D s_shadow : register(s7);   // INTZ shadow depth of the units, point sampled
+sampler2D s_scenery : register(s5);  // the scenery's (all models), when c_lScenery.y = 1
 
 static const float2 kPoisson[12] = {
   float2(-0.326, -0.406), float2(-0.840, -0.074), float2(-0.696, 0.457), float2(-0.203, 0.621),
@@ -47,18 +49,25 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   // rotate the Poisson disc per pixel against banding
   float a = 6.2831853 * frac(52.9829189 * frac(dot(vpos, float2(0.06711056, 0.00583715))));
   float2x2 rot = float2x2(cos(a), -sin(a), sin(a), cos(a));
-  // Only units cast, so nothing between a roof / bridge and the ground below
-  // stops the light: a unit up there would also shadow the ground. A receiver
-  // counts as occluded only within `reach` behind the occluder, fading out over
-  // the last third.
+  // Buildings don't cast, so nothing between a roof / bridge and the ground
+  // below stops the light: a unit up there would also shadow the ground. A
+  // receiver counts as occluded only within `reach` behind the occluder, fading
+  // out over the last third. Scenery (all models) has its own map and a long
+  // reach: a tree's crown is far above the ground it shadows.
   float occ = 0.0;
   float ref = lz - c_lParams.x;
   float reach = c_lToward.w;
+  float sReach = c_lScenery.x;
+  bool scenery = c_lScenery.y > 0.5;
   [unroll] for (int i = 0; i < 12; ++i) {
     float2 o = mul(rot, kPoisson[i]) * c_lParams.z;
-    float d = tex2Dlod(s_shadow, float4(uv + o, 0, 0)).r;
-    float behind = ref - d;
-    occ += behind > 0.0 ? saturate((reach - behind) / (reach * 0.33)) : 0.0;
+    float behind = ref - tex2Dlod(s_shadow, float4(uv + o, 0, 0)).r;
+    float t = behind > 0.0 ? saturate((reach - behind) / (reach * 0.33)) : 0.0;
+    if (scenery) {
+      float sb = ref - tex2Dlod(s_scenery, float4(uv + o, 0, 0)).r;
+      t = max(t, sb > 0.0 ? saturate((sReach - sb) / (sReach * 0.33)) : 0.0);
+    }
+    occ += t;
   }
   float shadow = occ / 12.0;
 

@@ -55,7 +55,7 @@ class Renderer {
   // shadow map in one go (one render target switch per frame, not two per
   // caster: ~1000 casters in a village cost half the frame rate).
   void recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                    UINT prims);
+                    UINT prims, bool unit);
   void flushCasters(IDirect3DDevice9* dev);
   void releaseCasterRecords();
   struct CasterRec {
@@ -73,6 +73,7 @@ class Renderer {
     size_t constOff;  // into m_casterConsts
     int constLo;      // first register of the stored range
     int constCount;   // registers stored (only what changed since the previous caster)
+    bool unit;        // a unit's model (short reach) or scenery (its own map, long reach)
   };
   std::vector<CasterRec> m_casterRecs;
   std::vector<float> m_casterConsts;
@@ -155,6 +156,13 @@ class Renderer {
   IDirect3DTexture9* m_shadowTex = nullptr;   // INTZ depth, sampled by the receiver pass
   IDirect3DSurface9* m_shadowDS = nullptr;
   IDirect3DSurface9* m_shadowRT = nullptr;    // colour target the API needs alongside (never written)
+  // With every model casting, scenery gets its own map: a tree's crown is far
+  // above the ground it shadows, beyond the units' short reach (which keeps a
+  // unit on a roof from shadowing the ground under it)
+  IDirect3DTexture9* m_sceneryTex = nullptr;
+  IDirect3DSurface9* m_sceneryDS = nullptr;
+  int m_sceneryRecs = 0;                   // scenery casters recorded this frame
+  unsigned m_sceneryFrame = ~0u;           // frame the scenery map was drawn in
   UINT m_shadowSizeCur = 0;
   unsigned m_shadowPrepFrame = ~0u;          // frame the light setup was made for
   unsigned m_shadowFrame = ~0u;              // frame the map holds casters of

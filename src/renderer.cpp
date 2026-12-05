@@ -160,6 +160,8 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_shadowTex = nullptr;
     m_shadowDS = nullptr;
     m_shadowRT = nullptr;
+    m_sceneryTex = nullptr;
+    m_sceneryDS = nullptr;
     m_bedTex = nullptr;
     m_bedSurf = nullptr;
     m_maskTex = nullptr;
@@ -386,6 +388,8 @@ void Renderer::releaseDefaultPool() {
   safeRelease(m_shadowRT);
   safeRelease(m_shadowDS);
   safeRelease(m_shadowTex);
+  safeRelease(m_sceneryDS);
+  safeRelease(m_sceneryTex);
   m_shadowSizeCur = 0;
   m_shadowFrame = m_shadowPrepFrame = ~0u;
   safeRelease(m_bedSurf);
@@ -905,6 +909,8 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
     safeRelease(m_shadowRT);
     safeRelease(m_shadowDS);
     safeRelease(m_shadowTex);
+    safeRelease(m_sceneryDS);
+    safeRelease(m_sceneryTex);
     if (FAILED(dev->CreateTexture(size, size, 1, D3DUSAGE_DEPTHSTENCIL, kFmtINTZ, D3DPOOL_DEFAULT, &m_shadowTex,
                                   nullptr)) ||
         FAILED(m_shadowTex->GetSurfaceLevel(0, &m_shadowDS)) ||
@@ -918,6 +924,25 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
     }
     m_shadowSizeCur = size;
     WA_LOG("renderer: shadow map %ux%u", size, size);
+  }
+  if (!g_cfg.shadowAllModels && m_sceneryTex) {  // (only all-models mode needs it)
+    safeRelease(m_sceneryDS);
+    safeRelease(m_sceneryTex);
+  }
+  if (g_cfg.shadowAllModels && !m_sceneryTex) {
+    if (FAILED(dev->CreateTexture(size, size, 1, D3DUSAGE_DEPTHSTENCIL, kFmtINTZ, D3DPOOL_DEFAULT, &m_sceneryTex,
+                                  nullptr)) ||
+        FAILED(m_sceneryTex->GetSurfaceLevel(0, &m_sceneryDS))) {
+      static bool s_warned = false;
+      if (!s_warned) {
+        s_warned = true;
+        WA_LOG("renderer: scenery shadow map %u failed, scenery casts with the units' reach", size);
+      }
+      safeRelease(m_sceneryDS);
+      safeRelease(m_sceneryTex);
+    } else {
+      WA_LOG("renderer: scenery shadow map %ux%u", size, size);
+    }
   }
 
   // light basis: forward = the way the light travels
@@ -985,9 +1010,8 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
 
   // units on the map (within 1.3x the range of its centre); in a crowd only the
   // shadow.maxUnits nearest the camera, which bounds the caster draws per frame
-  // (every model casting: no unit test, no walk)
   game::UnitInfo units[kMaxUnits];
-  int n = g_cfg.shadowAllModels ? 0 : game::listUnitsNear(c[0], c[1], m_lRange * 1.3f, &cam, units, kMaxUnits);
+  int n = game::listUnitsNear(c[0], c[1], m_lRange * 1.3f, &cam, units, kMaxUnits);
   const int maxUnits = g_cfg.shadowMaxUnits < 8 ? 8 : (g_cfg.shadowMaxUnits > kMaxUnits ? kMaxUnits : g_cfg.shadowMaxUnits);
   if (n > maxUnits) {
     auto camDist2 = [&](const game::UnitInfo& a) {
@@ -1024,31 +1048,23 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   g_logCasters = frameLogActiveNow();
   if (!m_shadowFrameOk) return;
 
-  if (g_cfg.shadowAllModels) {
-    // Every opaque model casts, with no culling: the root bone places
-    // characters well but not static doodads (a fence next to the player came
-    // out 140 yards away in a frame log and was skipped in some frames - the
-    // flicker). The shadow map's viewport clips what is outside it.
-    if (g_logCasters && rootState == 1) {
-      const D3DMATRIX& V = m_shadowView;
-      float w[3];
-      for (int k = 0; k < 3; ++k)
-        w[k] = m_shadowCam[k] + V.m[k][0] * root[0] + V.m[k][1] * root[1] + V.m[k][2] * root[2];
-      WA_LOG("caster: root at (%.2f %.2f %.2f), %d bones -> cast (all models)", w[0], w[1], w[2], bones);
-    }
-    recordCaster(dev, t, base, minIdx, nv, start, prims);
-    return;
-  }
-
+  // With every model casting (shadow.allModels) nothing is left out, but units
+  // and scenery go to different maps (see m_sceneryTex). No culling for
+  // scenery: the root bone places characters well but not static doodads (a
+  // fence next to the player came out 140 yards away); the shadow map's
+  // viewport clips what is outside it.
+  const bool all = g_cfg.shadowAllModels;
   // Is it a unit's model? Its root bone sits right over where a unit stands:
   // tight sideways (a fence or crate next to you must not count), loose upward
   // (a rider sits a few yards above the mount's position).
-  if (rootState == 2) {  // a new object without its root bone: can't tell, leave it out
+  if (rootState == 2) {  // a new object without its root bone: can't tell - scenery
     m_lastCasterWasUnit = m_ownerWasUnit = false;
+    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false);
     return;
   }
-  if (rootState == 0) {  // next part of the same model
-    if (!m_lastCasterWasUnit) return;
+  if (rootState == 0 && !m_lastCasterWasUnit) {  // next part of the same (non-unit) model
+    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false);
+    return;
   }
   const D3DMATRIX& V = m_shadowView;
   float w[3];
@@ -1080,13 +1096,17 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   if (g_logCasters) {
     WA_LOG("caster: root at (%.2f %.2f %.2f) %s, %d bones (%s), nearest unit %.2f yd sideways, %.2f yd up -> %s",
            w[0], w[1], w[2], rootState == 1 ? "fresh" : "inherited", bones,
-           body ? "body" : (m_ownerWasUnit ? "after a unit" : "rigid, alone"), bestH, bestV, unit ? "unit" : "scenery");
+           body ? "body" : (m_ownerWasUnit ? "after a unit" : "rigid, alone"), bestH, bestV,
+           unit ? "unit" : (all ? "scenery (scenery map)" : "scenery"));
   }
   m_lastCasterWasUnit = unit;
   if (rootState == 1 && bones >= 8) m_ownerWasUnit = unit;
   else if (!unit) m_ownerWasUnit = false;
-  if (!unit) return;
-  recordCaster(dev, t, base, minIdx, nv, start, prims);
+  if (!unit) {
+    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false);
+    return;
+  }
+  recordCaster(dev, t, base, minIdx, nv, start, prims, true);
 }
 
 void Renderer::releaseCasterRecords() {
@@ -1101,12 +1121,13 @@ void Renderer::releaseCasterRecords() {
   }
   m_casterRecs.clear();
   m_casterConsts.clear();
+  m_sceneryRecs = 0;
 }
 
 // Remembers the game's draw: buffers, shaders, texture 0 (alpha-tested
 // leaves), alpha test, and the vertex shader constants (bones) as they are now.
 void Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                            UINT prims) {
+                            UINT prims, bool unit) {
   if (m_casterFlushFrame == g_capture.frameId) return;  // after the flush: too late for this frame
   const double t0 = nowSeconds();
   if (m_casterRecFrame != g_capture.frameId) {
@@ -1121,6 +1142,8 @@ void Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base,
   r.nv = nv;
   r.start = start;
   r.prims = prims;
+  r.unit = unit;
+  if (!unit) ++m_sceneryRecs;
   dev->GetVertexDeclaration(&r.decl);
   for (UINT i = 0; i < 2; ++i) dev->GetStreamSource(i, &r.vb[i], &r.off[i], &r.stride[i]);
   dev->GetIndices(&r.ib);
@@ -1186,27 +1209,44 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
   dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
   dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
   dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
-  // Batches of one model share buffers, declaration and shaders: set only what
-  // changes from one caster to the next (each call costs CPU under DXVK).
-  const CasterRec* prev = nullptr;
-  for (const CasterRec& r : m_casterRecs) {
-    if (!prev || r.decl != prev->decl) dev->SetVertexDeclaration(r.decl);
-    for (UINT i = 0; i < 2; ++i)
-      if (!prev || r.vb[i] != prev->vb[i] || r.off[i] != prev->off[i] || r.stride[i] != prev->stride[i])
-        dev->SetStreamSource(i, r.vb[i], r.off[i], r.stride[i]);
-    if (!prev || r.ib != prev->ib) dev->SetIndices(r.ib);
-    if (!prev || r.vs != prev->vs) dev->SetVertexShader(r.vs);
-    if (!prev || r.ps != prev->ps) dev->SetPixelShader(r.ps);
-    if (!prev || r.tex0 != prev->tex0) dev->SetTexture(0, r.tex0);
-    if (!prev || r.alphaTest != prev->alphaTest) dev->SetRenderState(D3DRS_ALPHATESTENABLE, r.alphaTest);
-    if (r.alphaTest) {
-      dev->SetRenderState(D3DRS_ALPHAREF, r.alphaRef);
-      dev->SetRenderState(D3DRS_ALPHAFUNC, r.alphaFunc);
+  // Units into the shadow map; with every model casting, scenery into its own
+  // map in a second pass. Each pass walks all records in order: a record holds
+  // only the constants changed since the one before (the first holds them all),
+  // so every record's are uploaded, drawn or not. Batches of one model share
+  // buffers, declaration and shaders: only states that change are set (each
+  // call costs CPU under DXVK).
+  auto pass = [&](bool units) {
+    const CasterRec* last = nullptr;  // the last one drawn in this pass
+    for (const CasterRec& r : m_casterRecs) {
+      if (r.constCount > 0)
+        dev->SetVertexShaderConstantF(UINT(r.constLo), &m_casterConsts[r.constOff], UINT(r.constCount));
+      if (r.unit != units) continue;
+      if (!last || r.decl != last->decl) dev->SetVertexDeclaration(r.decl);
+      for (UINT i = 0; i < 2; ++i)
+        if (!last || r.vb[i] != last->vb[i] || r.off[i] != last->off[i] || r.stride[i] != last->stride[i])
+          dev->SetStreamSource(i, r.vb[i], r.off[i], r.stride[i]);
+      if (!last || r.ib != last->ib) dev->SetIndices(r.ib);
+      if (!last || r.vs != last->vs) dev->SetVertexShader(r.vs);
+      if (!last || r.ps != last->ps) dev->SetPixelShader(r.ps);
+      if (!last || r.tex0 != last->tex0) dev->SetTexture(0, r.tex0);
+      if (!last || r.alphaTest != last->alphaTest) dev->SetRenderState(D3DRS_ALPHATESTENABLE, r.alphaTest);
+      if (r.alphaTest) {
+        dev->SetRenderState(D3DRS_ALPHAREF, r.alphaRef);
+        dev->SetRenderState(D3DRS_ALPHAFUNC, r.alphaFunc);
+      }
+      dev->DrawIndexedPrimitive(r.t, r.base, r.minIdx, r.nv, r.start, r.prims);
+      last = &r;
     }
-    if (r.constCount > 0)
-      dev->SetVertexShaderConstantF(UINT(r.constLo), &m_casterConsts[r.constOff], UINT(r.constCount));
-    dev->DrawIndexedPrimitive(r.t, r.base, r.minIdx, r.nv, r.start, r.prims);
-    prev = &r;
+  };
+  const bool scenery = m_sceneryRecs > 0 && m_sceneryDS;
+  if (!scenery)  // (no scenery map: everything into the one map, with the units' reach)
+    for (CasterRec& r : m_casterRecs) r.unit = true;
+  pass(true);
+  if (scenery) {
+    setDepthStencilRaw(dev, m_sceneryDS);
+    dev->Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1.f, 0);
+    pass(false);
+    m_sceneryFrame = g_capture.frameId;
   }
   timerEnd(m_timeCasters);
   m_casterCount = int(m_casterRecs.size());
@@ -2302,7 +2342,10 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     // yards is shadowReach / sin(elevation) yards along the light ray
     const float sinElev = m_lToward[2] > 0.2f ? m_lToward[2] : 0.2f;
     const float reach = (g_cfg.shadowReach > 0.5f ? g_cfg.shadowReach : 0.5f) / sinElev / (2.f * m_lDepth);
-    const float sc[6][4] = {
+    const bool scenery = m_sceneryFrame == g_capture.frameId && m_sceneryTex;
+    const float sceneryReachYd = g_cfg.shadowSceneryReach > g_cfg.shadowReach ? g_cfg.shadowSceneryReach : g_cfg.shadowReach;
+    const float sceneryReach = (sceneryReachYd > 0.5f ? sceneryReachYd : 0.5f) / sinElev / (2.f * m_lDepth);
+    const float sc[7][4] = {
         {m_lRight[0], m_lRight[1], m_lRight[2], 1.f / m_lRange},
         {m_lUp[0], m_lUp[1], m_lUp[2], 0.f},
         {m_lFwd[0], m_lFwd[1], m_lFwd[2], 1.f / (2.f * m_lDepth)},
@@ -2310,8 +2353,19 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
         {(g_cfg.shadowBias + 2.f * m_lRange / float(m_shadowSizeCur)) / (2.f * m_lDepth),
          clampf(g_cfg.shadowStrength, 0.f, 1.f), g_cfg.shadowSoftness / float(m_shadowSizeCur), vis},
         {m_lToward[0], m_lToward[1], m_lToward[2], reach},
+        {sceneryReach, scenery ? 1.f : 0.f, 0.f, 0.f},
     };
-    dev->SetPixelShaderConstantF(30, &sc[0][0], 6);
+    dev->SetPixelShaderConstantF(30, &sc[0][0], 7);
+    if (scenery) {
+      dev->SetTexture(5, m_sceneryTex);
+      dev->SetSamplerState(5, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+      dev->SetSamplerState(5, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+      dev->SetSamplerState(5, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+      dev->SetSamplerState(5, D3DSAMP_ADDRESSU, D3DTADDRESS_BORDER);
+      dev->SetSamplerState(5, D3DSAMP_ADDRESSV, D3DTADDRESS_BORDER);
+      dev->SetSamplerState(5, D3DSAMP_BORDERCOLOR, 0xFFFFFFFF);
+      dev->SetSamplerState(5, D3DSAMP_SRGBTEXTURE, FALSE);
+    }
     dev->SetTexture(7, m_shadowTex);
     dev->SetSamplerState(7, D3DSAMP_MINFILTER, D3DTEXF_POINT);
     dev->SetSamplerState(7, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
