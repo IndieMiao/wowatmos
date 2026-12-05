@@ -175,6 +175,8 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_timePasses = TimerRing{};
     m_timeAo = TimerRing{};
     m_timeWater = TimerRing{};
+    m_timeCasters = TimerRing{};
+    m_timeShadowRecv = TimerRing{};
   }
   m_dev = dev;
   m_failed = false;
@@ -345,11 +347,14 @@ bool Renderer::ensureTargets(IDirect3DDevice9* dev) {
     }
   }
 
-  if (!createTimer(dev, m_timePasses) || !createTimer(dev, m_timeAo) || !createTimer(dev, m_timeWater)) {
+  if (!createTimer(dev, m_timePasses) || !createTimer(dev, m_timeAo) || !createTimer(dev, m_timeWater) ||
+      !createTimer(dev, m_timeCasters) || !createTimer(dev, m_timeShadowRecv)) {
     WA_LOG("renderer: timestamp queries unavailable, GPU timing off");
     releaseTimer(m_timePasses);
     releaseTimer(m_timeAo);
     releaseTimer(m_timeWater);
+    releaseTimer(m_timeCasters);
+    releaseTimer(m_timeShadowRecv);
   }
   return true;
 }
@@ -420,6 +425,8 @@ void Renderer::releaseDefaultPool() {
   releaseTimer(m_timePasses);
   releaseTimer(m_timeAo);
   releaseTimer(m_timeWater);
+  releaseTimer(m_timeCasters);
+  releaseTimer(m_timeShadowRecv);
   m_depthW = m_depthH = 0;
 }
 
@@ -1167,6 +1174,7 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
   setDepthStencilRaw(dev, m_shadowDS);
   D3DVIEWPORT9 svp = {0, 0, m_shadowSizeCur, m_shadowSizeCur, 0.f, 1.f};
   dev->SetViewport(&svp);
+  timerBegin(m_timeCasters);
   dev->Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1.f, 0);
   dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
   dev->SetRenderState(D3DRS_ZENABLE, TRUE);
@@ -1200,6 +1208,7 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
     dev->DrawIndexedPrimitive(r.t, r.base, r.minIdx, r.nv, r.start, r.prims);
     prev = &r;
   }
+  timerEnd(m_timeCasters);
   m_casterCount = int(m_casterRecs.size());
   m_casterTotal += m_casterCount;
   m_shadowFrame = g_capture.frameId;
@@ -2313,7 +2322,9 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ZERO);
     dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR);
     dev->SetPixelShader(m_shadowPs);
+    timerBegin(m_timeShadowRecv);
     dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
+    timerEnd(m_timeShadowRecv);
     dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
     dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
     dev->SetPixelShader(m_fogPs);
@@ -2427,6 +2438,8 @@ void Renderer::render(IDirect3DDevice9* dev) {
   timerCollect(m_timePasses);
   timerCollect(m_timeAo);
   timerCollect(m_timeWater);
+  timerCollect(m_timeCasters);
+  timerCollect(m_timeShadowRecv);
   if (g_cfg.timing && t >= m_timingLogAt) {
     TimerRing& p = m_timePasses;
     TimerRing& a = m_timeAo;
@@ -2443,10 +2456,17 @@ void Renderer::render(IDirect3DDevice9* dev) {
              pg + ag, pg, p.gpuSamples, ag, a.gpuSamples, p.cpuSamples ? p.cpuMsSum / p.cpuSamples : 0.0,
              a.cpuSamples ? a.cpuMsSum / a.cpuSamples : 0.0, double(m_casterTotal) / frames,
              g_cfg.shadowAllModels ? "all models" : "units only", m_casterCpuMs / frames);
+      // the shadow map and the receiver run mid-frame, outside the "passes" timer
+      const TimerRing& sc = m_timeCasters;
+      const TimerRing& sr = m_timeShadowRecv;
+      WA_LOG("timing: shadows gpu %.3f ms/frame = map (casters) %.3f (%d samples) + receiver %.3f (%d samples)",
+             (sc.gpuSamples ? sc.gpuMsSum / sc.gpuSamples : 0.0) + (sr.gpuSamples ? sr.gpuMsSum / sr.gpuSamples : 0.0),
+             sc.gpuSamples ? sc.gpuMsSum / sc.gpuSamples : 0.0, sc.gpuSamples,
+             sr.gpuSamples ? sr.gpuMsSum / sr.gpuSamples : 0.0, sr.gpuSamples);
     }
     m_casterTotal = 0;
     m_casterCpuMs = 0.0;
-    for (TimerRing* r : {&p, &a, &wt}) {
+    for (TimerRing* r : {&p, &a, &wt, &m_timeCasters, &m_timeShadowRecv}) {
       r->gpuMsSum = r->cpuMsSum = 0.0;
       r->gpuSamples = r->cpuSamples = 0;
     }
