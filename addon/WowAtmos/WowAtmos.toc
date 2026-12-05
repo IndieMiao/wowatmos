@@ -3,5 +3,6 @@
 ## Notes: Settings for wowatmos.dll (fog, atmosphere, water, unit shadows, AO). /watmos
 ## Author: wowatmos
 ## OptionalDeps: pfUI
+## SavedVariables: WowAtmosUIDB
 ## Version: 0.3.8
 WowAtmos.lua

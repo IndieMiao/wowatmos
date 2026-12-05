@@ -188,6 +188,24 @@ local GROUPS = {
   },
 }
 
+-- The simple page (default mode): per feature its switch and one strength.
+-- { name, check = key (optional), slider = { key, label, min, max, step } (optional), extra = { key, label } (optional) }
+local SIMPLE = {
+  { name = "Ground fog",          check = "fog.enabled",            slider = { "fog.density",      "Density",    0, 0.004, 0.00002 } },
+  { name = "Distance haze",                                         slider = { "fog2.density",     "Density",    0, 0.002, 0.00001 } },
+  { name = "Fog patches",                                           slider = { "fog.noiseAmount",  "Amount",     0, 1,     0.05 } },
+  { name = "Sun glow",                                              slider = { "fog.sunScatter",   "Strength",   0, 1,     0.01 } },
+  { name = "God rays",            check = "rays.enabled",           slider = { "rays.intensity",   "Intensity",  0, 2,     0.05 } },
+  { name = "Unit shadows",        check = "shadow.enabled",         slider = { "shadow.strength",  "Strength",   0, 1,     0.05 },
+    extra = { "shadow.allModels", "Scenery too" } },
+  { name = "Ambient occlusion",   check = "ao.enabled",             slider = { "ao.strength",      "Strength",   0, 1,     0.05 } },
+  { name = "Global illumination",                                   slider = { "gi.ambient",       "Strength",   0, 2,     0.05 } },
+  { name = "Glow",                check = "glow.enabled",           slider = { "glow.intensity",   "Intensity",  0, 2,     0.05 } },
+  { name = "Water",               check = "water.enabled",          slider = { "water.reflection", "Reflection", 0, 1,     0.05 } },
+  { name = "Water glints",        check = "water.highlightEnabled", slider = { "water.highlight",  "Strength",   0, 5,     0.1 } },
+  { name = "Color grading",       check = "grade.enabled" },
+}
+
 local DEBUG_NAMES = { [0] = "off", "depth", "world grid", "fog opacity", "sun glow", "god rays", "water reflection" }
 
 -- ------------------------------------------------------------------ helpers
@@ -252,8 +270,10 @@ local function UpdateSliderText(s)
   s.title:SetText(s.label .. ":  |cffffffff" .. Format(s:GetValue(), s.step) .. "|r")
 end
 
-local function MakeSlider(parent, def)
-  local name = "WowAtmosSlider" .. string.gsub(def[1], "%.", "_")
+-- `prefix` keeps the global names apart when one setting has a widget on both
+-- the simple and an advanced page
+local function MakeSlider(parent, def, prefix)
+  local name = "WowAtmos" .. (prefix or "") .. "Slider" .. string.gsub(def[1], "%.", "_")
   local s = CreateFrame("Slider", name, parent, "OptionsSliderTemplate")
   s:SetWidth(240)
   s:SetHeight(16)
@@ -281,8 +301,8 @@ local function MakeSlider(parent, def)
   return s
 end
 
-local function MakeCheck(parent, def)
-  local name = "WowAtmosCheck" .. string.gsub(def[1], "%.", "_")
+local function MakeCheck(parent, def, prefix)
+  local name = "WowAtmos" .. (prefix or "") .. "Check" .. string.gsub(def[1], "%.", "_")
   local c = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
   c:SetWidth(22)
   c:SetHeight(22)
@@ -342,6 +362,47 @@ local function BuildPage(parent, group)
   return page
 end
 
+-- The simple page: the master switch, then per feature its switch and one
+-- strength, two columns (no min/max labels under the sliders: room for all).
+local function BuildSimple(parent)
+  local page = CreateFrame("Frame", nil, parent)
+  page:SetAllPoints(parent)
+
+  local master = MakeCheck(page, { "general.enabled", "All effects" }, "Simple")
+  master:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -12)
+
+  local hint = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  hint:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, -18)
+  hint:SetText("Every setting: 'advanced' at the top right")
+  Font(hint, 10)
+
+  for i, def in ipairs(SIMPLE) do
+    local x = 16 + math.mod(i - 1, 2) * 350
+    local y = -48 - math.floor((i - 1) / 2) * 62
+    if def.check then
+      local c = MakeCheck(page, { def.check, def.name }, "Simple")
+      c:SetPoint("TOPLEFT", page, "TOPLEFT", x, y)
+    else
+      local fs = page:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      fs:SetPoint("TOPLEFT", page, "TOPLEFT", x + 26, y - 5)
+      fs:SetText(def.name)
+      Font(fs, 12)
+    end
+    if def.extra then
+      local e = MakeCheck(page, def.extra, "Simple")
+      e:SetPoint("TOPLEFT", page, "TOPLEFT", x + 170, y)
+    end
+    if def.slider then
+      local s = MakeSlider(page, def.slider, "Simple")
+      s:SetWidth(300)
+      s:SetPoint("TOPLEFT", page, "TOPLEFT", x + 8, y - 36)
+      getglobal(s:GetName() .. "Low"):Hide()
+      getglobal(s:GetName() .. "High"):Hide()
+    end
+  end
+  return page
+end
+
 function WA.Refresh()
   local api = Api()
   if not api then return end
@@ -383,13 +444,43 @@ function WA.ShowPage(i)
       else
         fs:SetTextColor(.8, .8, .8)
         b.locked = nil
-        if border.SetBackdropBorderColor and pfUI and pfUI.cache and pfUI.cache.er then
-          border:SetBackdropBorderColor(pfUI.cache.er, pfUI.cache.eg, pfUI.cache.eb, pfUI.cache.ea)
+        -- back to the normal border: pfUI keeps it on the button (rr, rg, rb, ra
+        -- from SetHighlight); there is no pfUI.cache.er, so the old gold border stayed
+        if border.SetBackdropBorderColor and b.rr then
+          border:SetBackdropBorderColor(b.rr, b.rg, b.rb, b.ra or 1)
         end
       end
     end
   end
   WA.current = i
+end
+
+-- Simple mode (default): one page with the main switches and strengths.
+-- Advanced: every setting by feature, ini reload and the debug views.
+function WA.SetMode(advanced)
+  WA.advanced = advanced and true or false
+  if type(WowAtmosUIDB) ~= "table" then WowAtmosUIDB = {} end
+  WowAtmosUIDB.advanced = WA.advanced
+  if WA.advanced then
+    WA.simple:Hide()
+    WA.nav:Show()
+    WA.content:Show()
+    WA.reloadButton:Show()
+    WA.debugButton:Show()
+    WA.modeText:SetText("simple")
+    WA.hint:ClearAllPoints()
+    WA.hint:SetPoint("LEFT", WA.reloadButton, "RIGHT", 12, 0)
+  else
+    WA.nav:Hide()
+    WA.content:Hide()
+    WA.reloadButton:Hide()
+    WA.debugButton:Hide()
+    WA.simple:Show()
+    WA.modeText:SetText("advanced")
+    WA.hint:ClearAllPoints()
+    WA.hint:SetPoint("LEFT", WA.defaultsButton, "RIGHT", 12, 0)
+  end
+  WA.Refresh()  -- the same setting may have a widget in both modes
 end
 
 function WA.Build()
@@ -427,6 +518,28 @@ function WA.Build()
     pfUI.api.SkinCloseButton(close, f.backdrop or f, -6, -6)
   end
 
+  -- mode switch: a small grey link next to the close button
+  local mode = CreateFrame("Button", nil, f)
+  mode:SetWidth(80)
+  mode:SetHeight(16)
+  mode:SetPoint("TOPRIGHT", f, "TOPRIGHT", -34, -9)
+  WA.modeText = mode:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  WA.modeText:SetAllPoints(mode)
+  WA.modeText:SetJustifyH("RIGHT")
+  Font(WA.modeText, 10)
+  WA.modeText:SetTextColor(.5, .5, .5)
+  mode:SetScript("OnEnter", function() WA.modeText:SetTextColor(1, .82, 0) end)
+  mode:SetScript("OnLeave", function() WA.modeText:SetTextColor(.5, .5, .5) end)
+  mode:SetScript("OnClick", function() WA.SetMode(not WA.advanced) end)
+
+  -- simple mode: the whole area below the title
+  local simple = CreateFrame("Frame", nil, f)
+  simple:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -34)
+  simple:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 46)
+  if skinned then Backdrop(simple, true) end
+  BuildSimple(simple)
+  WA.simple = simple
+
   -- left: one button per feature
   local nav = CreateFrame("Frame", nil, f)
   nav:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -34)
@@ -439,6 +552,7 @@ function WA.Build()
   content:SetPoint("TOPLEFT", nav, "TOPRIGHT", 10, 0)
   content:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 46)
   if skinned then Backdrop(content, true) end
+  WA.nav, WA.content = nav, content
 
   WA.tabs = {}
   for i, group in ipairs(GROUPS) do
@@ -457,17 +571,19 @@ function WA.Build()
   end)
   save:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 14)
 
-  local reload = MakeButton(f, "Reload ini", 90, function()
-    local api = Api()
-    if api then api.Reload() WA.Refresh() Print("reloaded wowatmos.ini") end
-  end)
-  reload:SetPoint("LEFT", save, "RIGHT", 8, 0)
-
   local defaults = MakeButton(f, "Defaults", 90, function()
     local api = Api()
     if api then api.Defaults() WA.Refresh() Print("defaults (not saved yet)") end
   end)
-  defaults:SetPoint("LEFT", reload, "RIGHT", 8, 0)
+  defaults:SetPoint("LEFT", save, "RIGHT", 8, 0)
+
+  -- (advanced mode only)
+  local reload = MakeButton(f, "Reload ini", 90, function()
+    local api = Api()
+    if api then api.Reload() WA.Refresh() Print("reloaded wowatmos.ini") end
+  end)
+  reload:SetPoint("LEFT", defaults, "RIGHT", 8, 0)
+  WA.reloadButton = reload
 
   WA.debugButton = MakeButton(f, "Debug view", 170, function()
     local api = Api()
@@ -478,12 +594,13 @@ function WA.Build()
   WA.debugButton:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 14)
 
   local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  hint:SetPoint("RIGHT", WA.debugButton, "LEFT", -12, 0)
   hint:SetText("Changes apply at once; Save writes wowatmos.ini")
   Font(hint, 10)
+  WA.hint, WA.defaultsButton = hint, defaults
 
   WA.frame = f
   WA.ShowPage(1)
+  WA.SetMode(type(WowAtmosUIDB) == "table" and WowAtmosUIDB.advanced)
 end
 
 function WA.Toggle()
