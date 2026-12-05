@@ -86,6 +86,8 @@ local GROUPS = {
     name = "Unit shadows",
     desc = "Sun shadows of models: with 'All models' every opaque model casts (fences, crates, trees); off = only players, NPCs, creatures and mounts.",
     checks = { { "shadow.enabled", "Enabled" }, { "shadow.allModels", "All models cast (scenery too)" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" } },
+    -- { key, label, { { value, text }, ... } }: shadow map 1024 / 2048 / 4096 texels
+    choices = { { "shadow.size", "Shadow quality", { { 1024, "Low" }, { 2048, "Medium" }, { 4096, "High" } } } },
     sliders = {
       { "shadow.strength",   "Strength",               0,     1,     0.05 },
       { "shadow.range",      "Range (yards)",          10,    200,   5 },
@@ -265,6 +267,23 @@ local function MakeButton(parent, label, width, onClick)
   return b
 end
 
+-- A selected button keeps a gold border and text (pfUI's mouse-over highlight
+-- leaves "locked" buttons alone); unselected goes back to the normal border,
+-- which pfUI keeps on the button (rr, rg, rb, ra from SetHighlight).
+local function SetSelected(b, on)
+  local fs = b:GetFontString()
+  local border = b.backdrop or b
+  if on then
+    fs:SetTextColor(1, .82, 0)
+    b.locked = true
+    if border.SetBackdropBorderColor then border:SetBackdropBorderColor(1, .82, 0, 1) end
+  else
+    fs:SetTextColor(.8, .8, .8)
+    b.locked = nil
+    if border.SetBackdropBorderColor and b.rr then border:SetBackdropBorderColor(b.rr, b.rg, b.rb, b.ra or 1) end
+  end
+end
+
 -- ------------------------------------------------------------------ widgets
 local function UpdateSliderText(s)
   s.title:SetText(s.label .. ":  |cffffffff" .. Format(s:GetValue(), s.step) .. "|r")
@@ -323,6 +342,36 @@ local function MakeCheck(parent, def, prefix)
   return c
 end
 
+-- A row of buttons for one setting, one value each (def: key, label, options)
+local function MakeChoice(parent, def)
+  local box = CreateFrame("Frame", nil, parent)
+  box:SetWidth(330)
+  box:SetHeight(22)
+  local label = box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  label:SetPoint("LEFT", box, "LEFT", 0, 0)
+  label:SetText(def[2])
+  Font(label, 12)
+  box.key, box.kind, box.buttons = def[1], "choice", {}
+  for i, opt in ipairs(def[3]) do
+    local value = opt[1]
+    local b = MakeButton(box, opt[2], 64, function()
+      local a = Api()
+      if a then a.Set(box.key, value) end
+      WA.Refresh()  -- (the same choice may be on both the simple and an advanced page)
+    end)
+    b:SetHeight(20)
+    b.value = value
+    if i == 1 then
+      b:SetPoint("LEFT", label, "RIGHT", 10, 0)
+    else
+      b:SetPoint("LEFT", box.buttons[i - 1], "RIGHT", 4, 0)
+    end
+    box.buttons[i] = b
+  end
+  table.insert(WA.widgets, box)
+  return box
+end
+
 -- ------------------------------------------------------------------ pages
 local function BuildPage(parent, group)
   local page = CreateFrame("Frame", nil, parent)
@@ -352,6 +401,13 @@ local function BuildPage(parent, group)
     end
     if n > 0 then y = y - 10 - math.ceil(n / 2) * 26 end
   end
+  if group.choices then
+    for _, def in ipairs(group.choices) do
+      local ch = MakeChoice(page, def)
+      ch:SetPoint("TOPLEFT", page, "TOPLEFT", 20, y)
+      y = y - 32
+    end
+  end
 
   for i, def in ipairs(group.sliders) do
     local s = MakeSlider(page, def)
@@ -371,10 +427,8 @@ local function BuildSimple(parent)
   local master = MakeCheck(page, { "general.enabled", "All effects" }, "Simple")
   master:SetPoint("TOPLEFT", page, "TOPLEFT", 16, -12)
 
-  local hint = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  hint:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, -18)
-  hint:SetText("Every setting: 'advanced' at the top right")
-  Font(hint, 10)
+  local quality = MakeChoice(page, { "shadow.size", "Shadow quality", { { 1024, "Low" }, { 2048, "Medium" }, { 4096, "High" } } })
+  quality:SetPoint("TOPLEFT", page, "TOPLEFT", 366, -12)
 
   for i, def in ipairs(SIMPLE) do
     local x = 16 + math.mod(i - 1, 2) * 350
@@ -412,6 +466,8 @@ function WA.Refresh()
     if w.kind == "slider" then
       if v then w:SetValue(v) end
       UpdateSliderText(w)
+    elseif w.kind == "choice" then
+      for _, b in ipairs(w.buttons) do SetSelected(b, v ~= nil and math.abs(v - b.value) < 0.5) end
     else
       w:SetChecked(v and v ~= 0)
     end
@@ -431,26 +487,7 @@ end
 function WA.ShowPage(i)
   for j, p in ipairs(WA.pages) do
     if j == i then p:Show() else p:Hide() end
-    local b = WA.tabs[j]
-    if b then
-      local fs = b:GetFontString()
-      -- pfUI's button highlight leaves "locked" buttons alone, so the
-      -- selected one keeps its gold border while the mouse moves over it
-      local border = b.backdrop or b
-      if j == i then
-        fs:SetTextColor(1, .82, 0)
-        b.locked = true
-        if border.SetBackdropBorderColor then border:SetBackdropBorderColor(1, .82, 0, 1) end
-      else
-        fs:SetTextColor(.8, .8, .8)
-        b.locked = nil
-        -- back to the normal border: pfUI keeps it on the button (rr, rg, rb, ra
-        -- from SetHighlight); there is no pfUI.cache.er, so the old gold border stayed
-        if border.SetBackdropBorderColor and b.rr then
-          border:SetBackdropBorderColor(b.rr, b.rg, b.rb, b.ra or 1)
-        end
-      end
-    end
+    if WA.tabs[j] then SetSelected(WA.tabs[j], j == i) end
   end
   WA.current = i
 end
