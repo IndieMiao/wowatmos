@@ -70,8 +70,9 @@ class Renderer {
     IDirect3DPixelShader9* ps;
     IDirect3DBaseTexture9* tex0;
     DWORD alphaTest, alphaRef, alphaFunc;
-    size_t constOff;
-    int constCount;
+    size_t constOff;  // into m_casterConsts
+    int constLo;      // first register of the stored range
+    int constCount;   // registers stored (only what changed since the previous caster)
   };
   std::vector<CasterRec> m_casterRecs;
   std::vector<float> m_casterConsts;

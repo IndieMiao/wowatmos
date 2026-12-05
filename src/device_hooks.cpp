@@ -79,6 +79,8 @@ bool g_haveCameraView = false;
 // mirror of the first vertex shader constants (for the frame log)
 constexpr int kVsMirror = 256;  // all vs_2_0/3_0 float constants (shadow casters are replayed later with them)
 int g_vsHigh = 0;                // one past the highest constant written so far
+int g_vsDirtyLo = kVsMirror;     // constants the game wrote since the last vsConstantsTakeDirty
+int g_vsDirtyHi = 0;
 float g_vsConst[kVsMirror][4] = {};
 int g_vsDrawsLogged = 0;
 bool g_rootWritten = false;   // c31..c33 written since the last model draw
@@ -410,6 +412,8 @@ HRESULT STDMETHODCALLTYPE hkSetVSConstF(IDirect3DDevice9* self, UINT start, cons
     if (n) {
       std::memcpy(&g_vsConst[start][0], data, n * 4 * sizeof(float));
       if (int(start + n) > g_vsHigh) g_vsHigh = int(start + n);
+      if (int(start) < g_vsDirtyLo) g_vsDirtyLo = int(start);
+      if (int(start + n) > g_vsDirtyHi) g_vsDirtyHi = int(start + n);
     }
     if (g_logActive) WA_LOG("SetVertexShaderConstantF c%u..c%u (%u regs)", start, start + count - 1, count);
   }
@@ -746,6 +750,14 @@ void setWaterCallback(WaterCallback cb) { g_waterCb = cb; }
 void setCasterCallback(CasterCallback cb) { g_casterCb = cb; }
 const float* vsConstants(int& count) {
   count = g_vsHigh;
+  return &g_vsConst[0][0];
+}
+const float* vsConstantsTakeDirty(int& lo, int& hi, int& high) {
+  lo = g_vsDirtyLo;
+  hi = g_vsDirtyHi;
+  high = g_vsHigh;
+  g_vsDirtyLo = kVsMirror;
+  g_vsDirtyHi = 0;
   return &g_vsConst[0][0];
 }
 void setBlobCallback(BlobCallback cb) { g_blobCb = cb; }

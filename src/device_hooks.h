@@ -115,6 +115,9 @@ void setCasterCallback(CasterCallback cb);
 // The game's vertex shader constants as last written (mirror), and how many
 // registers have been written at all (c0 .. count-1).
 const float* vsConstants(int& count);
+// The same mirror, plus the range [lo, hi) the game wrote since the previous
+// call (empty: hi <= lo) and one past the highest constant ever written.
+const float* vsConstantsTakeDirty(int& lo, int& hi, int& high);
 
 // The game's round blob shadow under a unit is about to be drawn; `center` is
 // its centre relative to the camera (world axes). Returns how much of it to

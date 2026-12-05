@@ -978,8 +978,9 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
 
   // units on the map (within 1.3x the range of its centre); in a crowd only the
   // shadow.maxUnits nearest the camera, which bounds the caster draws per frame
+  // (every model casting: no unit test, no walk)
   game::UnitInfo units[kMaxUnits];
-  int n = game::listUnitsNear(c[0], c[1], m_lRange * 1.3f, &cam, units, kMaxUnits);
+  int n = g_cfg.shadowAllModels ? 0 : game::listUnitsNear(c[0], c[1], m_lRange * 1.3f, &cam, units, kMaxUnits);
   const int maxUnits = g_cfg.shadowMaxUnits < 8 ? 8 : (g_cfg.shadowMaxUnits > kMaxUnits ? kMaxUnits : g_cfg.shadowMaxUnits);
   if (n > maxUnits) {
     auto camDist2 = [&](const game::UnitInfo& a) {
@@ -1105,6 +1106,7 @@ void Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base,
     releaseCasterRecords();
     m_casterRecFrame = g_capture.frameId;
   }
+  const bool first = m_casterRecs.empty();
   CasterRec r{};
   r.t = t;
   r.base = base;
@@ -1117,15 +1119,32 @@ void Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base,
   dev->GetIndices(&r.ib);
   dev->GetVertexShader(&r.vs);
   dev->GetPixelShader(&r.ps);
-  dev->GetTexture(0, &r.tex0);
   dev->GetRenderState(D3DRS_ALPHATESTENABLE, &r.alphaTest);
-  dev->GetRenderState(D3DRS_ALPHAREF, &r.alphaRef);
-  dev->GetRenderState(D3DRS_ALPHAFUNC, &r.alphaFunc);
-  int n = 0;
-  const float* c = vsConstants(n);
+  if (r.alphaTest) {  // only alpha-tested parts (leaves) need their texture: depth only otherwise
+    dev->GetTexture(0, &r.tex0);
+    dev->GetRenderState(D3DRS_ALPHAREF, &r.alphaRef);
+    dev->GetRenderState(D3DRS_ALPHAFUNC, &r.alphaFunc);
+  }
+  // Vertex shader constants: the casters are replayed in this same order, so
+  // after the first one (all of them) each needs only what the game wrote since
+  // the previous caster - typically c17..c30 for the next batch of a model,
+  // instead of every register ever written (up to c225: ~3.6 KB per caster).
+  int lo = 0, hi = 0, high = 0;
+  const float* c = vsConstantsTakeDirty(lo, hi, high);
+  if (first) {
+    lo = 0;
+    hi = high > 6 ? high : 6;  // (c2..c5 always: our projection goes there)
+  } else if (hi <= lo) {
+    lo = hi = 0;
+  }
   r.constOff = m_casterConsts.size();
-  r.constCount = n;
-  m_casterConsts.insert(m_casterConsts.end(), c, c + size_t(n) * 4);
+  r.constLo = lo;
+  r.constCount = hi - lo;
+  m_casterConsts.insert(m_casterConsts.end(), c + size_t(lo) * 4, c + size_t(hi) * 4);
+  // c2..c5 hold the models' projection: ours (view space -> light clip) instead,
+  // wherever this upload covers them; the other casters keep the one uploaded before
+  for (int k = lo > 2 ? lo : 2; k < (hi < 6 ? hi : 6); ++k)
+    std::memcpy(&m_casterConsts[r.constOff + size_t(k - lo) * 4], m_casterProj[k - 2], 4 * sizeof(float));
   m_casterRecs.push_back(r);
   m_casterCpuMs += (nowSeconds() - t0) * 1000.0;
 }
@@ -1159,19 +1178,27 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
   dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
   dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
   dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+  // Batches of one model share buffers, declaration and shaders: set only what
+  // changes from one caster to the next (each call costs CPU under DXVK).
+  const CasterRec* prev = nullptr;
   for (const CasterRec& r : m_casterRecs) {
-    dev->SetVertexDeclaration(r.decl);
-    for (UINT i = 0; i < 2; ++i) dev->SetStreamSource(i, r.vb[i], r.off[i], r.stride[i]);
-    dev->SetIndices(r.ib);
-    dev->SetVertexShader(r.vs);
-    dev->SetPixelShader(r.ps);
-    dev->SetTexture(0, r.tex0);
-    dev->SetRenderState(D3DRS_ALPHATESTENABLE, r.alphaTest);
-    dev->SetRenderState(D3DRS_ALPHAREF, r.alphaRef);
-    dev->SetRenderState(D3DRS_ALPHAFUNC, r.alphaFunc);
-    if (r.constCount > 0) dev->SetVertexShaderConstantF(0, &m_casterConsts[r.constOff], UINT(r.constCount));
-    dev->SetVertexShaderConstantF(2, &m_casterProj[0][0], 4);
+    if (!prev || r.decl != prev->decl) dev->SetVertexDeclaration(r.decl);
+    for (UINT i = 0; i < 2; ++i)
+      if (!prev || r.vb[i] != prev->vb[i] || r.off[i] != prev->off[i] || r.stride[i] != prev->stride[i])
+        dev->SetStreamSource(i, r.vb[i], r.off[i], r.stride[i]);
+    if (!prev || r.ib != prev->ib) dev->SetIndices(r.ib);
+    if (!prev || r.vs != prev->vs) dev->SetVertexShader(r.vs);
+    if (!prev || r.ps != prev->ps) dev->SetPixelShader(r.ps);
+    if (!prev || r.tex0 != prev->tex0) dev->SetTexture(0, r.tex0);
+    if (!prev || r.alphaTest != prev->alphaTest) dev->SetRenderState(D3DRS_ALPHATESTENABLE, r.alphaTest);
+    if (r.alphaTest) {
+      dev->SetRenderState(D3DRS_ALPHAREF, r.alphaRef);
+      dev->SetRenderState(D3DRS_ALPHAFUNC, r.alphaFunc);
+    }
+    if (r.constCount > 0)
+      dev->SetVertexShaderConstantF(UINT(r.constLo), &m_casterConsts[r.constOff], UINT(r.constCount));
     dev->DrawIndexedPrimitive(r.t, r.base, r.minIdx, r.nv, r.start, r.prims);
+    prev = &r;
   }
   m_casterCount = int(m_casterRecs.size());
   m_casterTotal += m_casterCount;
