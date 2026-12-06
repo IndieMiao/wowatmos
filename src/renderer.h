@@ -54,8 +54,10 @@ class Renderer {
   // Shadow casters are recorded while the game draws them and drawn into the
   // shadow map in one go (one render target switch per frame, not two per
   // caster: ~1000 casters in a village cost half the frame rate).
-  void recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                    UINT prims, bool unit);
+  // returns the record's index, -1 if not recorded (the casters were already drawn this frame)
+  int recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                   UINT prims, bool unit, int owner);
+  void demoteBody(int owner);
   void flushCasters(IDirect3DDevice9* dev);
   void releaseCasterRecords();
   struct CasterRec {
@@ -74,6 +76,7 @@ class Renderer {
     int constLo;      // first register of the stored range
     int constCount;   // registers stored (only what changed since the previous caster)
     bool unit;        // a unit's model (short reach) or scenery (its own map, long reach)
+    int owner;        // record of the unit body it belongs to (the body itself, its parts, attachments), -1 none
   };
   std::vector<CasterRec> m_casterRecs;
   std::vector<float> m_casterConsts;
@@ -184,6 +187,13 @@ class Renderer {
   float m_shadowCam[3] = {0, 0, 0};  // camera position of this shadow frame
   bool m_lastCasterWasUnit = false;  // decision for the previous model (its next parts inherit it)
   bool m_ownerWasUnit = false;       // the last many-bone body was a unit (rigid pieces after it may be its attachments)
+  int m_bodyOwner = -1;              // record of that body (its parts and attachments point at it)
+  // Per unit two bodies at most: one on the ground (the unit itself / a mount)
+  // and one above it (a rider); the nearest root wins each. A big skinned
+  // doodad whose root lies within the loose body tolerance of a pig (the
+  // whole Rocktusk Farm fence, 25 bones, 2.9 yd away) took that pig as its unit.
+  int m_slotRec[256][2];
+  float m_slotH[256][2];
   D3DMATRIX m_shadowView{};          // camera rotation of this shadow frame
   int m_unitN = 0;
   IDirect3DTexture9* m_bedTex = nullptr;    // R32F depth before the water (river / lake bed)

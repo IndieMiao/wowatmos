@@ -1044,6 +1044,8 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     m_shadowPrepFrame = g_capture.frameId;
     m_shadowFrameOk = prepareShadowFrame(dev, camView);
     m_lastCasterWasUnit = m_ownerWasUnit = false;
+    m_bodyOwner = -1;
+    for (int i = 0; i < kMaxUnits; ++i) m_slotRec[i][0] = m_slotRec[i][1] = -1;
   }
   g_logCasters = frameLogActiveNow();
   if (!m_shadowFrameOk) return;
@@ -1059,11 +1061,12 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   // (a rider sits a few yards above the mount's position).
   if (rootState == 2) {  // a new object without its root bone: can't tell - scenery
     m_lastCasterWasUnit = m_ownerWasUnit = false;
-    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false);
+    m_bodyOwner = -1;
+    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false, -1);
     return;
   }
   if (rootState == 0 && !m_lastCasterWasUnit) {  // next part of the same (non-unit) model
-    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false);
+    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false, -1);
     return;
   }
   const D3DMATRIX& V = m_shadowView;
@@ -1077,8 +1080,11 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   // owner) and sits on that unit; otherwise a fence or barrel next to someone
   // would cast only while a unit stands close to it.
   const bool body = rootState == 0 || bones >= 8;
+  const bool freshBody = rootState == 1 && bones >= 8;
   bool unit = rootState == 0;  // inherited "unit"
-  float bestH = 1e9f, bestV = 0.f;
+  float bestH = 1e9f, bestV = 0.f;     // nearest unit (log)
+  int fit = -1;                         // nearest unit the root fits
+  float fitH = 1e9f, fitV = 0.f;
   for (int i = 0; i < m_unitN && !unit && (body || m_ownerWasUnit); ++i) {
     float dx = w[0] - m_unitPos[i][0], dy = w[1] - m_unitPos[i][1], dz = w[2] - m_unitPos[i][2];
     float h = std::sqrt(dx * dx + dy * dy);
@@ -1086,27 +1092,74 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     // Whole skeletons are units in practice, so they get room for animations
     // that carry the root away from the unit's position (a horse mount's jump
     // dropped it for a few frames); rigid pieces stay tight.
-    unit = body ? (h < 2.5f + 1.5f * r && dz > -2.5f && dz < 4.5f + 4.f * r)
-                : (h < 1.f + 1.5f * r && dz > -1.f && dz < 3.5f + 4.f * r);
+    const bool fits = body ? (h < 2.5f + 1.5f * r && dz > -2.5f && dz < 4.5f + 4.f * r)
+                           : (h < 1.f + 1.5f * r && dz > -1.f && dz < 3.5f + 4.f * r);
+    if (fits && h < fitH) {
+      fit = i;
+      fitH = h;
+      fitV = dz;
+    }
     if (h < bestH) {
       bestH = h;
       bestV = dz;
     }
   }
+  if (fit >= 0) unit = true;
+  // A body takes its unit's ground or rider slot; the nearer root keeps it
+  const char* note = "";
+  int slot = 0;
+  if (unit && freshBody) {
+    slot = fitV >= 1.f ? 1 : 0;
+    const int held = m_slotRec[fit][slot];
+    if (held >= 0 && m_slotH[fit][slot] <= fitH) {
+      unit = false;
+      note = " (that unit already has a nearer body)";
+    } else if (held >= 0) {
+      demoteBody(held);
+      note = " (takes the place of a farther body)";
+    }
+  }
   if (g_logCasters) {
-    WA_LOG("caster: root at (%.2f %.2f %.2f) %s, %d bones (%s), nearest unit %.2f yd sideways, %.2f yd up -> %s",
+    WA_LOG("caster: root at (%.2f %.2f %.2f) %s, %d bones (%s), nearest unit %.2f yd sideways, %.2f yd up -> %s%s",
            w[0], w[1], w[2], rootState == 1 ? "fresh" : "inherited", bones,
            body ? "body" : (m_ownerWasUnit ? "after a unit" : "rigid, alone"), bestH, bestV,
-           unit ? "unit" : (all ? "scenery (scenery map)" : "scenery"));
+           unit ? "unit" : (all ? "scenery (scenery map)" : "scenery"), note);
   }
   m_lastCasterWasUnit = unit;
-  if (rootState == 1 && bones >= 8) m_ownerWasUnit = unit;
-  else if (!unit) m_ownerWasUnit = false;
+  if (freshBody) {
+    m_ownerWasUnit = unit;
+    if (!unit) m_bodyOwner = -1;
+  } else if (!unit) {
+    m_ownerWasUnit = false;
+  }
   if (!unit) {
-    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false);
+    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false, -1);
     return;
   }
-  recordCaster(dev, t, base, minIdx, nv, start, prims, true);
+  if (freshBody) {
+    const int idx = recordCaster(dev, t, base, minIdx, nv, start, prims, true, -1);
+    m_bodyOwner = idx;
+    if (idx >= 0) {
+      m_casterRecs[size_t(idx)].owner = idx;
+      m_slotRec[fit][slot] = idx;
+      m_slotH[fit][slot] = fitH;
+    }
+    return;
+  }
+  // parts and attachments of the current body
+  recordCaster(dev, t, base, minIdx, nv, start, prims, true, m_bodyOwner);
+}
+
+// A body lost its unit to a nearer one: it and its parts are scenery after all.
+void Renderer::demoteBody(int owner) {
+  int n = 0;
+  for (CasterRec& r : m_casterRecs)
+    if (r.owner == owner && r.unit) {
+      r.unit = false;
+      ++m_sceneryRecs;
+      ++n;
+    }
+  if (g_logCasters) WA_LOG("caster: record %d and its parts (%d records) back to scenery", owner, n);
 }
 
 void Renderer::releaseCasterRecords() {
@@ -1126,9 +1179,9 @@ void Renderer::releaseCasterRecords() {
 
 // Remembers the game's draw: buffers, shaders, texture 0 (alpha-tested
 // leaves), alpha test, and the vertex shader constants (bones) as they are now.
-void Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                            UINT prims, bool unit) {
-  if (m_casterFlushFrame == g_capture.frameId) return;  // after the flush: too late for this frame
+int Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
+                           UINT prims, bool unit, int owner) {
+  if (m_casterFlushFrame == g_capture.frameId) return -1;  // after the flush: too late for this frame
   const double t0 = nowSeconds();
   if (m_casterRecFrame != g_capture.frameId) {
     releaseCasterRecords();
@@ -1143,6 +1196,7 @@ void Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base,
   r.start = start;
   r.prims = prims;
   r.unit = unit;
+  r.owner = owner;
   if (!unit) ++m_sceneryRecs;
   dev->GetVertexDeclaration(&r.decl);
   for (UINT i = 0; i < 2; ++i) dev->GetStreamSource(i, &r.vb[i], &r.off[i], &r.stride[i]);
@@ -1177,6 +1231,7 @@ void Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base,
     std::memcpy(&m_casterConsts[r.constOff + size_t(k - lo) * 4], m_casterProj[k - 2], 4 * sizeof(float));
   m_casterRecs.push_back(r);
   m_casterCpuMs += (nowSeconds() - t0) * 1000.0;
+  return int(m_casterRecs.size()) - 1;
 }
 
 // Draws the recorded casters into the light-space depth map: c2..c5 (the
@@ -1239,7 +1294,9 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
     }
   };
   const bool scenery = m_sceneryRecs > 0 && m_sceneryDS;
-  if (!scenery)  // (no scenery map: everything into the one map, with the units' reach)
+  // all models but no scenery map: everything into the one map, with the units'
+  // reach. Units only: scenery records are bodies that lost their unit - skipped.
+  if (!scenery && g_cfg.shadowAllModels)
     for (CasterRec& r : m_casterRecs) r.unit = true;
   pass(true);
   if (scenery) {
