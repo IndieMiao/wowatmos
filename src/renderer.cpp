@@ -1045,6 +1045,7 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     m_shadowFrameOk = prepareShadowFrame(dev, camView);
     m_lastCasterWasUnit = m_ownerWasUnit = false;
     m_bodyOwner = -1;
+    m_lastBodyVb = nullptr;
     for (int i = 0; i < kMaxUnits; ++i) m_slotRec[i][0] = m_slotRec[i][1] = -1;
   }
   g_logCasters = frameLogActiveNow();
@@ -1062,6 +1063,7 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   if (rootState == 2) {  // a new object without its root bone: can't tell - scenery
     m_lastCasterWasUnit = m_ownerWasUnit = false;
     m_bodyOwner = -1;
+    m_lastBodyVb = nullptr;
     if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false, -1);
     return;
   }
@@ -1081,6 +1083,36 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   // would cast only while a unit stands close to it.
   const bool body = rootState == 0 || bones >= 8;
   const bool freshBody = rootState == 1 && bones >= 8;
+  // another batch of the many-bone model just decided?
+  const void* vbNow = nullptr;
+  bool sameModel = false;
+  if (freshBody) {
+    IDirect3DVertexBuffer9* vb = nullptr;
+    UINT off = 0, stride = 0;
+    dev->GetStreamSource(0, &vb, &off, &stride);
+    vbNow = vb;
+    if (vb) vb->Release();  // (only compared; the records hold their own references)
+    if (vbNow && vbNow == m_lastBodyVb) {
+      const float dx = w[0] - m_lastBodyRoot[0], dy = w[1] - m_lastBodyRoot[1], dz = w[2] - m_lastBodyRoot[2];
+      sameModel = dx * dx + dy * dy + dz * dz < 9.f;
+    }
+  }
+  if (sameModel && !m_lastBodyUnit) {  // a batch of a model that is not a unit's
+    m_lastCasterWasUnit = m_ownerWasUnit = false;
+    if (g_logCasters)
+      WA_LOG("caster: root at (%.2f %.2f %.2f) fresh, %d bones - next batch of the model before -> scenery", w[0],
+             w[1], w[2], bones);
+    if (all) recordCaster(dev, t, base, minIdx, nv, start, prims, false, -1);
+    return;
+  }
+  if (sameModel) {  // a batch of the unit body before: part of it
+    m_lastCasterWasUnit = m_ownerWasUnit = true;
+    if (g_logCasters)
+      WA_LOG("caster: root at (%.2f %.2f %.2f) fresh, %d bones - next batch of the model before -> unit", w[0], w[1],
+             w[2], bones);
+    recordCaster(dev, t, base, minIdx, nv, start, prims, true, m_bodyOwner);
+    return;
+  }
   bool unit = rootState == 0;  // inherited "unit"
   float bestH = 1e9f, bestV = 0.f;     // nearest unit (log)
   int fit = -1;                         // nearest unit the root fits
@@ -1129,6 +1161,9 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   if (freshBody) {
     m_ownerWasUnit = unit;
     if (!unit) m_bodyOwner = -1;
+    m_lastBodyVb = vbNow;
+    m_lastBodyUnit = unit;
+    for (int k = 0; k < 3; ++k) m_lastBodyRoot[k] = w[k];
   } else if (!unit) {
     m_ownerWasUnit = false;
   }

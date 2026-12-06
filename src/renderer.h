@@ -188,6 +188,13 @@ class Renderer {
   bool m_lastCasterWasUnit = false;  // decision for the previous model (its next parts inherit it)
   bool m_ownerWasUnit = false;       // the last many-bone body was a unit (rigid pieces after it may be its attachments)
   int m_bodyOwner = -1;              // record of that body (its parts and attachments point at it)
+  // The last many-bone model decided (taken or not): its next batches - same
+  // vertex buffer, root close by - get the same decision instead of competing
+  // for the slot (a character's batches re-upload their bones, each with its
+  // own first bone: the legs lost to the torso and had no shadow)
+  const void* m_lastBodyVb = nullptr;
+  float m_lastBodyRoot[3] = {0.f, 0.f, 0.f};
+  bool m_lastBodyUnit = false;
   // Per unit two bodies at most: one on the ground (the unit itself / a mount)
   // and one above it (a rider); the nearest root wins each. A big skinned
   // doodad whose root lies within the loose body tolerance of a pig (the
