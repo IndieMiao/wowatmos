@@ -1024,6 +1024,7 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   }
   m_unitN = 0;
   for (int i = 0; i < n; ++i) {
+    m_unitObj[m_unitN] = units[i].obj;
     m_unitPos[m_unitN][0] = units[i].pos.x;
     m_unitPos[m_unitN][1] = units[i].pos.y;
     m_unitPos[m_unitN][2] = units[i].pos.z;
@@ -1042,7 +1043,22 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
                           const float gameProj[4][4]) {
   if (m_shadowPrepFrame != g_capture.frameId) {
     m_shadowPrepFrame = g_capture.frameId;
+    // last frame's slot holders, by unit object
+    m_prevN = m_unitN;
+    for (int i = 0; i < m_unitN; ++i) {
+      m_prevObj[i] = m_unitObj[i];
+      for (int s = 0; s < 2; ++s) m_prevVb[i][s] = m_slotRec[i][s] >= 0 ? m_slotVb[i][s] : nullptr;
+    }
     m_shadowFrameOk = prepareShadowFrame(dev, camView);
+    for (int i = 0; i < m_unitN; ++i) {
+      m_prevSlotVb[i][0] = m_prevSlotVb[i][1] = nullptr;
+      for (int j = 0; j < m_prevN; ++j)
+        if (m_prevObj[j] == m_unitObj[i]) {
+          m_prevSlotVb[i][0] = m_prevVb[j][0];
+          m_prevSlotVb[i][1] = m_prevVb[j][1];
+          break;
+        }
+    }
     m_lastCasterWasUnit = m_ownerWasUnit = false;
     m_bodyOwner = -1;
     m_lastBodyVb = nullptr;
@@ -1140,15 +1156,35 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   // A body takes its unit's ground or rider slot; the nearer root keeps it
   const char* note = "";
   int slot = 0;
+  bool known = false;
+  bool takeSlot = false;
   if (unit && freshBody) {
-    slot = fitV >= 1.f ? 1 : 0;
+    // last frame's model keeps its slot kind; a new one goes by height
+    if (vbNow && vbNow == m_prevSlotVb[fit][0]) {
+      known = true;
+    } else if (vbNow && vbNow == m_prevSlotVb[fit][1]) {
+      slot = 1;
+      known = true;
+    } else {
+      slot = fitV >= 1.f ? 1 : 0;
+    }
     const int held = m_slotRec[fit][slot];
-    if (held >= 0 && m_slotH[fit][slot] <= fitH) {
-      unit = false;
-      note = " (that unit already has a nearer body)";
-    } else if (held >= 0) {
-      demoteBody(held);
-      note = " (takes the place of a farther body)";
+    if (held < 0) {
+      takeSlot = true;
+      if (known) note = " (this unit's body last frame)";
+    } else {
+      const bool heldKnown = m_slotKnown[fit][slot];
+      const float heldH = m_slotH[fit][slot];
+      // last frame's holder wins unless the other is more than 1.5 yd nearer
+      const bool wins = known != heldKnown ? (known ? !(heldH < fitH - 1.5f) : fitH < heldH - 1.5f) : fitH < heldH;
+      if (wins) {
+        demoteBody(held);
+        takeSlot = true;
+        note = known ? " (this unit's body last frame: takes its place back)" : " (takes the place of a farther body)";
+      } else {
+        unit = false;
+        note = heldKnown ? " (that unit keeps last frame's body)" : " (that unit already has a nearer body)";
+      }
     }
   }
   if (g_logCasters) {
@@ -1176,8 +1212,12 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     m_bodyOwner = idx;
     if (idx >= 0) {
       m_casterRecs[size_t(idx)].owner = idx;
-      m_slotRec[fit][slot] = idx;
-      m_slotH[fit][slot] = fitH;
+      if (takeSlot) {
+        m_slotRec[fit][slot] = idx;
+        m_slotH[fit][slot] = fitH;
+        m_slotVb[fit][slot] = vbNow;
+        m_slotKnown[fit][slot] = known;
+      }
     }
     return;
   }

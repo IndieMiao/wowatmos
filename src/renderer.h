@@ -201,6 +201,17 @@ class Renderer {
   // whole Rocktusk Farm fence, 25 bones, 2.9 yd away) took that pig as its unit.
   int m_slotRec[256][2];
   float m_slotH[256][2];
+  const void* m_slotVb[256][2];   // vertex buffer of the body holding the slot (its model)
+  bool m_slotKnown[256][2];       // that model held this unit's slot last frame
+  // Sticky slots: last frame's holders by unit object. Within the tolerance,
+  // last frame's model keeps its slot (and its slot kind: a mount whose root a
+  // jump lifts over 1 yd stays the ground body) unless a newcomer is more than
+  // 1.5 yd nearer - a mount's jump carried its root past a nearby banner's.
+  uintptr_t m_unitObj[256];
+  uintptr_t m_prevObj[256];
+  const void* m_prevVb[256][2];
+  int m_prevN = 0;
+  const void* m_prevSlotVb[256][2];  // per unit of this frame: its slots' models last frame
   D3DMATRIX m_shadowView{};          // camera rotation of this shadow frame
   int m_unitN = 0;
   IDirect3DTexture9* m_bedTex = nullptr;    // R32F depth before the water (river / lake bed)

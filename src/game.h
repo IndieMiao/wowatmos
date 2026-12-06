@@ -36,6 +36,7 @@ struct UnitInfo {
   Vec3 pos;       // feet position, world yards
   float radius;   // bounding radius (yards), 0 when unknown
   int type;       // 3 = unit (NPC / creature), 4 = player
+  uintptr_t obj;  // the object's address: the same unit from one frame to the next
 };
 
 // Visible units, up to maxCount; returns how many were written.

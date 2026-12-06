@@ -108,7 +108,7 @@ int listUnitsNear(float cx, float cy, float radius, const Vec3* nearTo, UnitInfo
         float r = 0.f;
         uintptr_t attr = *reinterpret_cast<uintptr_t*>(i + 0x110);
         if (valid(attr)) r = *reinterpret_cast<float*>(attr + 0x1EC);
-        const UnitInfo u{p, r, type};
+        const UnitInfo u{p, r, type, i};
         if (n < maxCount) {
           out[n++] = u;
           if (nearTo && n == maxCount) std::make_heap(out, out + n, nearer);
