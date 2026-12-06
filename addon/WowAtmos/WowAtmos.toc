@@ -4,5 +4,5 @@
 ## Author: wowatmos
 ## OptionalDeps: pfUI
 ## SavedVariables: WowAtmosUIDB
-## Version: 0.3.8
+## Version: 0.3.9
 WowAtmos.lua
