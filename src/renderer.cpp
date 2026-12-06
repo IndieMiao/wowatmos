@@ -1249,6 +1249,21 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
     m_sceneryFrame = g_capture.frameId;
   }
   timerEnd(m_timeCasters);
+  if (frameLogActiveNow()) {
+    int dyn = 0;
+    for (const CasterRec& r : m_casterRecs) {
+      D3DVERTEXBUFFER_DESC vd{};
+      D3DINDEXBUFFER_DESC id{};
+      if (r.vb[0]) r.vb[0]->GetDesc(&vd);
+      if (r.ib) r.ib->GetDesc(&id);
+      const bool d = (vd.Usage & D3DUSAGE_DYNAMIC) || (id.Usage & D3DUSAGE_DYNAMIC);
+      if (d) ++dyn;
+      WA_LOG("  replay %s: vb0=%p%s off=%u ib=%p%s base=%d min=%u nv=%u start=%u prims=%u", r.unit ? "unit" : "scenery",
+             r.vb[0], (vd.Usage & D3DUSAGE_DYNAMIC) ? "(dyn)" : "", r.off[0], r.ib, (id.Usage & D3DUSAGE_DYNAMIC) ? "(dyn)" : "",
+             r.base, r.minIdx, r.nv, r.start, r.prims);
+    }
+    WA_LOG("shadow casters: %d of %d use a dynamic buffer", dyn, int(m_casterRecs.size()));
+  }
   m_casterCount = int(m_casterRecs.size());
   m_casterTotal += m_casterCount;
   m_shadowFrame = g_capture.frameId;

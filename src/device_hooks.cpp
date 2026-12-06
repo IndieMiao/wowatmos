@@ -594,7 +594,24 @@ HRESULT STDMETHODCALLTYPE hkDrawIndexedPrimitive(IDirect3DDevice9* self, D3DPRIM
     }
   }
   maybeWaterDone(self);
-  if (g_logActive && !g_internal) logDraw(self, "DIP", t, prims, nv);
+  if (g_logActive && !g_internal) {
+    logDraw(self, "DIP", t, prims, nv);
+    // which buffers (dynamic ones may be rewritten before the shadow casters are replayed)
+    IDirect3DVertexBuffer9* vb = nullptr;
+    IDirect3DIndexBuffer9* ib = nullptr;
+    UINT off = 0, stride = 0;
+    self->GetStreamSource(0, &vb, &off, &stride);
+    self->GetIndices(&ib);
+    D3DVERTEXBUFFER_DESC vd{};
+    D3DINDEXBUFFER_DESC id{};
+    if (vb) vb->GetDesc(&vd);
+    if (ib) ib->GetDesc(&id);
+    WA_LOG("  buffers: vb0=%p%s off=%u stride=%u ib=%p%s base=%d min=%u nv=%u start=%u", vb,
+           (vd.Usage & D3DUSAGE_DYNAMIC) ? "(dyn)" : "", off, stride, ib, (id.Usage & D3DUSAGE_DYNAMIC) ? "(dyn)" : "",
+           base, minIdx, nv, start);
+    if (vb) vb->Release();
+    if (ib) ib->Release();
+  }
   HRESULT hr = oDrawIndexedPrimitive(self, t, base, minIdx, nv, start, prims);
   // opaque / alpha-tested skinned models in the world band: maybe a unit, maybe a shadow caster
   if (g_inWorld && !g_internal && g_casterCb && g_curVS && g_haveCameraView && !g_alphaBlend && g_zWrite &&
