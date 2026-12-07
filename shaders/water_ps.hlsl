@@ -119,13 +119,22 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
       [unroll] for (int k = 0; k < 4; ++k) {
         float mid = 0.5 * (lo + hi);
         float3 m = viewPos + rv * mid;
-        if (m.z > sceneViewZ(viewToUv(m)) + 0.05) hi = mid; else lo = mid;
+        float2 muv = viewToUv(m);
+        // water never stops the ray, here as in the march: far away at grazing
+        // angles one row of water spans yards of depth, and a ray still inside its
+        // own pixel looks behind that pixel's centre (the refine settled there)
+        if (m.z > sceneViewZ(muv) + 0.05 && !isWater(muv)) hi = mid; else lo = mid;
       }
       float3 hq = viewPos + rv * hi;
       float2 huv = viewToUv(hq);
       float gap = hq.z - sceneViewZ(huv);
-      // only rays that really meet the surface (not ones passing far behind a thin object)
-      if (gap < 0.3 + hi * 0.01) {
+      // only rays that really meet the surface (not ones passing far behind a thin
+      // object). Within 2 px of the start the gap tells nothing: on the waterline row
+      // the ray barely moves on screen and is deep behind the object by the time it
+      // reaches the next row - it reflects the object's base (the miss was a 1 px
+      // line of haze colour along every far waterline)
+      float2 moved = (huv - uv) / c_target.zw;
+      if (gap < 0.3 + hi * 0.01 || dot(moved, moved) < 4.0) {
         refl = tex2Dlod(s_scene, float4(huv, 0, 0)).rgb;
         float2 edge = min(huv, 1.0 - huv);
         hit = saturate(min(edge.x, edge.y) * 8.0) * saturate(1.5 - 1.5 * t);
