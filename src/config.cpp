@@ -94,7 +94,7 @@ static const Entry kEntries[] = {
   E("shadow", "maxUnits", Int, shadowMaxUnits, "in a crowd only this many units nearest the camera cast shadows (8..256): keeps cities cheap"),
   E("shadow", "size", Int, shadowSize, "shadow map texels per side (1024 / 2048 / 4096)"),
   E("shadow", "softness", Float, shadowSoftness, "edge softness, in shadow map texels"),
-  E("shadow", "cascade", Bool, shadowCascade, "1 = a second, sharper shadow map (2048) for the ground around you; the main map covers the rest of the range"),
+  E("shadow", "cascade", Bool, shadowCascade, "experimental: 1 = a second, sharper shadow map (2048) for the ground around you; the main map covers the rest of the range. Costs frame rate in crowds"),
   E("shadow", "nearRange", Float, shadowNearRange, "yards: half the width of that near map, centred on you (smaller = sharper close up; at most half the range)"),
   E("shadow", "bias", Float, shadowBias, "yards of slack against speckle on lit surfaces"),
   E("shadow", "hideBlobs", Bool, shadowBlobHide, "1 = never draw the game's round blob shadows under units (AO and unit shadows replace them); 0 = see blobFade"),

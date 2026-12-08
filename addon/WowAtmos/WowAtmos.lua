@@ -85,7 +85,7 @@ local GROUPS = {
   {
     name = "Unit shadows",
     desc = "Sun shadows of models: with 'All models' every opaque model casts (fences, crates, trees); off = only players, NPCs, creatures and mounts.",
-    checks = { { "shadow.enabled", "Enabled" }, { "shadow.allModels", "All models cast (scenery too)" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" }, { "shadow.cascade", "Sharper near you (near map)" } },
+    checks = { { "shadow.enabled", "Enabled" }, { "shadow.allModels", "All models cast (scenery too)" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" }, { "shadow.cascade", "Sharper near you (experimental)" } },
     -- { key, label, { { value, text }, ... } }: shadow map 1024 / 2048 / 4096 texels
     choices = { { "shadow.size", "Shadow quality", { { 1024, "Low" }, { 2048, "Medium" }, { 4096, "High" } } } },
     sliders = {
