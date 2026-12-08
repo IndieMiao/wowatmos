@@ -21,19 +21,35 @@ static const float2 kPoisson[12] = {
   float2(0.507, 0.064), float2(0.896, 0.412), float2(-0.322, -0.933), float2(-0.792, -0.598)
 };
 
+// View-space position at a pixel; no surface (sky) = very far, so the other
+// side wins when the normal picks its neighbours.
+float3 viewAtPixel(float2 vp) {
+  float3 v;
+  if (!viewFromDepth(pixelToNdc(vp), sampleDepth(vp), v)) v = float3(0, 0, 1e6);
+  return v;
+}
+
 float4 main(float2 vpos : VPOS) : COLOR0 {
   float depth = sampleDepth(vpos);
   float3 viewPos;
   bool surface = viewFromDepth(pixelToNdc(vpos), depth, viewPos);
-  float3 p = c_camera.xyz + viewToWorldDir(viewPos);
-  // surface normal from the reconstructed positions (outside any branch)
-  float3 n = normalize(cross(ddx(p), ddy(p)));
   if (!surface) return float4(1, 1, 1, 1);
+  float3 p = c_camera.xyz + viewToWorldDir(viewPos);
+  // Surface normal from the neighbours, taking the nearer side on each axis (as
+  // the AO does). Screen derivatives paired silhouette pixels with the surface
+  // behind: the normal came out turned away from the light, the back-face test
+  // below dropped the shadow there - a broken 1 px bright rim around models
+  // standing in a shadow.
+  float3 nl = viewAtPixel(vpos - float2(1, 0)), nr = viewAtPixel(vpos + float2(1, 0));
+  float3 nu = viewAtPixel(vpos - float2(0, 1)), nd = viewAtPixel(vpos + float2(0, 1));
+  float3 dx = abs(nr.z - viewPos.z) < abs(viewPos.z - nl.z) ? nr - viewPos : viewPos - nl;
+  float3 dy = abs(nd.z - viewPos.z) < abs(viewPos.z - nu.z) ? nd - viewPos : viewPos - nu;
+  float3 n = normalize(viewToWorldDir(cross(dx, dy)));
   if (dot(n, c_camera.xyz - p) < 0.0) n = -n;
 
   // Only surfaces truly turned away from the light skip the shadow (they are
   // dark already). Gentle slopes away from a low sun keep it: the normal comes
-  // from depth derivatives (noisy at chunk seams) and a strict test made the
+  // from depth differences (noisy at chunk seams) and a strict test made the
   // shadow drop out in stripes on such ground.
   float ndl = dot(n, c_lToward.xyz);
   float facing = saturate((ndl + 0.05) * 10.0);
