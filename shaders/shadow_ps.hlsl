@@ -11,9 +11,12 @@ float4 c_lCenter : register(c33);  // map centre (world) xyz, depth (half range 
 float4 c_lParams : register(c34);  // bias (depth units), strength, filter radius (uv), fade
 float4 c_lToward : register(c35);  // direction toward the light (world), reach (depth units)
 float4 c_lScenery : register(c36); // scenery reach along the light (depth units), scenery map present
+float4 c_lNear : register(c38);    // near map: centre - main centre along right / up (yards), 1 / its half width, drawn
+float4 c_lNear2 : register(c39);   // near map: bias (depth units), filter radius (uv), blend band (share of its half width)
 
 sampler2D s_shadow : register(s7);   // INTZ shadow depth of the units, point sampled
 sampler2D s_scenery : register(s5);  // the scenery's (all models), when c_lScenery.y = 1
+sampler2D s_near : register(s6);     // units again, sharper, around the player (c_lNear.w = 1)
 
 static const float2 kPoisson[12] = {
   float2(-0.326, -0.406), float2(-0.840, -0.074), float2(-0.696, 0.457), float2(-0.203, 0.621),
@@ -55,8 +58,9 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   float facing = saturate((ndl + 0.05) * 10.0);
 
   float3 l = p - c_lCenter.xyz;
-  float lx = dot(l, c_lRight.xyz) * c_lRight.w;
-  float ly = dot(l, c_lUp.xyz) * c_lRight.w;
+  float lr = dot(l, c_lRight.xyz), lu = dot(l, c_lUp.xyz);
+  float lx = lr * c_lRight.w;
+  float ly = lu * c_lRight.w;
   float lz = (dot(l, c_lFwd.xyz) + c_lCenter.w) * c_lFwd.w;
   float edge = max(abs(lx), abs(ly));
   if (edge >= 1.0 || lz <= 0.0 || lz >= 1.0) return float4(1, 1, 1, 1);
@@ -72,12 +76,37 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   // reach: a tree's crown is far above the ground it shadows.
   float ref = lz - c_lParams.x;
   float reach = c_lToward.w;
+  // The near map (sharper, around the player) gives the units' shadow where it
+  // covers the pixel, blending into the main map over a band at its edge; each
+  // map is read only where it counts.
+  float nearW = 0.0;
+  float2 uvN = float2(0.5, 0.5);
+  if (c_lNear.w > 0.5) {
+    float nx = (lr - c_lNear.x) * c_lNear.z;
+    float ny = (lu - c_lNear.y) * c_lNear.z;
+    nearW = saturate((1.0 - max(abs(nx), abs(ny))) / c_lNear2.z);
+    uvN = float2(nx * 0.5 + 0.5, 0.5 - ny * 0.5);
+  }
   float2 offs[12];
   float t[12];
   [unroll] for (int i = 0; i < 12; ++i) {
     offs[i] = uv + mul(rot, kPoisson[i]) * c_lParams.z;
-    float behind = ref - tex2Dlod(s_shadow, float4(offs[i], 0, 0)).r;
-    t[i] = behind > 0.0 ? saturate((reach - behind) / (reach * 0.33)) : 0.0;
+    t[i] = 0.0;
+  }
+  [branch] if (nearW < 1.0) {
+    [unroll] for (int i = 0; i < 12; ++i) {
+      float behind = ref - tex2Dlod(s_shadow, float4(offs[i], 0, 0)).r;
+      t[i] = behind > 0.0 ? saturate((reach - behind) / (reach * 0.33)) : 0.0;
+    }
+  }
+  [branch] if (nearW > 0.0) {
+    float refN = lz - c_lNear2.x;
+    [unroll] for (int i = 0; i < 12; ++i) {
+      float2 o = uvN + mul(rot, kPoisson[i]) * c_lNear2.y;
+      float behind = refN - tex2Dlod(s_near, float4(o, 0, 0)).r;
+      float tn = behind > 0.0 ? saturate((reach - behind) / (reach * 0.33)) : 0.0;
+      t[i] = lerp(t[i], tn, nearW);
+    }
   }
   // the scenery map only when there is one: one real branch on a constant, so
   // units-only shadows don't pay for its 12 reads

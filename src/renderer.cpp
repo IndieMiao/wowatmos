@@ -162,6 +162,9 @@ bool Renderer::initDevice(IDirect3DDevice9* dev) {
     m_shadowRT = nullptr;
     m_sceneryTex = nullptr;
     m_sceneryDS = nullptr;
+    m_nearTex = nullptr;
+    m_nearDS = nullptr;
+    m_nearRT = nullptr;
     m_bedTex = nullptr;
     m_bedSurf = nullptr;
     m_maskTex = nullptr;
@@ -390,6 +393,11 @@ void Renderer::releaseDefaultPool() {
   safeRelease(m_shadowTex);
   safeRelease(m_sceneryDS);
   safeRelease(m_sceneryTex);
+  safeRelease(m_nearRT);
+  safeRelease(m_nearDS);
+  safeRelease(m_nearTex);
+  m_nearSizeCur = 0;
+  m_nearFrame = ~0u;
   m_shadowSizeCur = 0;
   m_shadowFrame = m_shadowPrepFrame = ~0u;
   safeRelease(m_bedSurf);
@@ -1008,6 +1016,66 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   m_casterProj[2][3] = (b[2] + m_lDepth) * sz;
   m_casterProj[3][3] = 1.f;
 
+  // Near cascade: a square of 2 x nearRange around the player (in the light's
+  // plane: the player's own shadow lies there wherever it falls), on whole
+  // texels of its own. Same depth mapping as the main map. Its half width is
+  // at most half the range: the player is within half a range of the main
+  // map's centre, so the near map always lies inside the main one.
+  m_nearOn = false;
+  const UINT nearSize = size < 2048u ? size : 2048u;
+  if (g_cfg.shadowCascade) {
+    if (!m_nearTex || nearSize != m_nearSizeCur) {
+      safeRelease(m_nearRT);
+      safeRelease(m_nearDS);
+      safeRelease(m_nearTex);
+      m_nearSizeCur = 0;
+      if (FAILED(dev->CreateTexture(nearSize, nearSize, 1, D3DUSAGE_DEPTHSTENCIL, kFmtINTZ, D3DPOOL_DEFAULT, &m_nearTex,
+                                    nullptr)) ||
+          FAILED(m_nearTex->GetSurfaceLevel(0, &m_nearDS)) ||
+          FAILED(dev->CreateRenderTarget(nearSize, nearSize, D3DFMT_R5G6B5, D3DMULTISAMPLE_NONE, 0, FALSE, &m_nearRT,
+                                         nullptr))) {
+        static bool s_warned = false;
+        if (!s_warned) {
+          s_warned = true;
+          WA_LOG("renderer: near shadow map %u failed, main map only", nearSize);
+        }
+        safeRelease(m_nearRT);
+        safeRelease(m_nearDS);
+        safeRelease(m_nearTex);
+      } else {
+        m_nearSizeCur = nearSize;
+        WA_LOG("renderer: near shadow map %ux%u", nearSize, nearSize);
+      }
+    }
+    if (m_nearTex) {
+      const float nr = clampf(g_cfg.shadowNearRange, 5.f, 0.5f * m_lRange);
+      const float nt = 2.f * nr / float(m_nearSizeCur);
+      const float px = player.x * r[0] + player.y * r[1] + player.z * r[2];
+      const float py = player.x * u[0] + player.y * u[1] + player.z * u[2];
+      const float lcx = m_lCenter[0] * r[0] + m_lCenter[1] * r[1] + m_lCenter[2] * r[2];
+      const float lcy = m_lCenter[0] * u[0] + m_lCenter[1] * u[1] + m_lCenter[2] * u[2];
+      m_nearRange = nr;
+      m_nearOff[0] = std::floor(px / nt + 0.5f) * nt - lcx;
+      m_nearOff[1] = std::floor(py / nt + 0.5f) * nt - lcy;
+      for (int j = 0; j < 3; ++j) {
+        m_nearProj[0][j] = A[0][j] / nr;
+        m_nearProj[1][j] = A[1][j] / nr;
+      }
+      m_nearProj[0][3] = (b[0] - m_nearOff[0]) / nr;
+      m_nearProj[1][3] = (b[1] - m_nearOff[1]) / nr;
+      for (int j = 0; j < 4; ++j) {
+        m_nearProj[2][j] = m_casterProj[2][j];
+        m_nearProj[3][j] = m_casterProj[3][j];
+      }
+      m_nearOn = true;
+    }
+  } else if (m_nearTex) {
+    safeRelease(m_nearRT);
+    safeRelease(m_nearDS);
+    safeRelease(m_nearTex);
+    m_nearSizeCur = 0;
+  }
+
   // units on the map (within 1.3x the range of its centre); in a crowd only the
   // shadow.maxUnits nearest the camera, which bounds the caster draws per frame
   game::UnitInfo units[kMaxUnits];
@@ -1061,6 +1129,7 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     }
     m_lastCasterWasUnit = m_ownerWasUnit = false;
     m_bodyOwner = -1;
+    m_bodyNear = true;
     m_lastBodyVb = nullptr;
     for (int i = 0; i < kMaxUnits; ++i) m_slotRec[i][0] = m_slotRec[i][1] = -1;
   }
@@ -1126,7 +1195,7 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     if (g_logCasters)
       WA_LOG("caster: root at (%.2f %.2f %.2f) fresh, %d bones - next batch of the model before -> unit", w[0], w[1],
              w[2], bones);
-    recordCaster(dev, t, base, minIdx, nv, start, prims, true, m_bodyOwner);
+    recordCaster(dev, t, base, minIdx, nv, start, prims, true, m_bodyOwner, m_bodyNear);
     return;
   }
   bool unit = rootState == 0;  // inherited "unit"
@@ -1208,7 +1277,17 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     return;
   }
   if (freshBody) {
-    const int idx = recordCaster(dev, t, base, minIdx, nv, start, prims, true, -1);
+    // on the near map? its root within the square, with room for the model
+    // around it (a mount's head and tail, a big creature's body)
+    m_bodyNear = false;
+    if (m_nearOn) {
+      const float rel[3] = {w[0] - m_lCenter[0], w[1] - m_lCenter[1], w[2] - m_lCenter[2]};
+      const float lx = rel[0] * m_lRight[0] + rel[1] * m_lRight[1] + rel[2] * m_lRight[2] - m_nearOff[0];
+      const float ly = rel[0] * m_lUp[0] + rel[1] * m_lUp[1] + rel[2] * m_lUp[2] - m_nearOff[1];
+      const float lim = m_nearRange + 3.f + 4.f * m_unitRadius[fit];
+      m_bodyNear = std::fabs(lx) < lim && std::fabs(ly) < lim;
+    }
+    const int idx = recordCaster(dev, t, base, minIdx, nv, start, prims, true, -1, m_bodyNear);
     m_bodyOwner = idx;
     if (idx >= 0) {
       m_casterRecs[size_t(idx)].owner = idx;
@@ -1222,7 +1301,7 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
     return;
   }
   // parts and attachments of the current body
-  recordCaster(dev, t, base, minIdx, nv, start, prims, true, m_bodyOwner);
+  recordCaster(dev, t, base, minIdx, nv, start, prims, true, m_bodyOwner, m_bodyNear);
 }
 
 // A body lost its unit to a nearer one: it and its parts are scenery after all.
@@ -1255,7 +1334,7 @@ void Renderer::releaseCasterRecords() {
 // Remembers the game's draw: buffers, shaders, texture 0 (alpha-tested
 // leaves), alpha test, and the vertex shader constants (bones) as they are now.
 int Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                           UINT prims, bool unit, int owner) {
+                           UINT prims, bool unit, int owner, bool nearCast) {
   if (m_casterFlushFrame == g_capture.frameId) return -1;  // after the flush: too late for this frame
   const double t0 = nowSeconds();
   if (m_casterRecFrame != g_capture.frameId) {
@@ -1272,6 +1351,7 @@ int Renderer::recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, 
   r.prims = prims;
   r.unit = unit;
   r.owner = owner;
+  r.nearCast = unit && nearCast;
   if (!unit) ++m_sceneryRecs;
   dev->GetVertexDeclaration(&r.decl);
   for (UINT i = 0; i < 2; ++i) dev->GetStreamSource(i, &r.vb[i], &r.off[i], &r.stride[i]);
@@ -1345,12 +1425,19 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
   // so every record's are uploaded, drawn or not. Batches of one model share
   // buffers, declaration and shaders: only states that change are set (each
   // call costs CPU under DXVK).
-  auto pass = [&](bool units) {
+  // The near map's pass walks the records up to its last one and puts its own
+  // projection back into c2..c5 after every upload that covered them.
+  enum { kUnits, kNear, kScenery };
+  auto pass = [&](int kind, size_t end) {
     const CasterRec* last = nullptr;  // the last one drawn in this pass
-    for (const CasterRec& r : m_casterRecs) {
-      if (r.constCount > 0)
+    for (size_t k = 0; k < end; ++k) {
+      const CasterRec& r = m_casterRecs[k];
+      if (r.constCount > 0) {
         dev->SetVertexShaderConstantF(UINT(r.constLo), &m_casterConsts[r.constOff], UINT(r.constCount));
-      if (r.unit != units) continue;
+        if (kind == kNear && r.constLo < 6 && r.constLo + r.constCount > 2)
+          dev->SetVertexShaderConstantF(2, &m_nearProj[0][0], 4);
+      }
+      if (kind == kScenery ? r.unit : (!r.unit || (kind == kNear && !r.nearCast))) continue;
       if (!last || r.decl != last->decl) dev->SetVertexDeclaration(r.decl);
       for (UINT i = 0; i < 2; ++i)
         if (!last || r.vb[i] != last->vb[i] || r.off[i] != last->off[i] || r.stride[i] != last->stride[i])
@@ -1373,11 +1460,34 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
   // reach. Units only: scenery records are bodies that lost their unit - skipped.
   if (!scenery && g_cfg.shadowAllModels)
     for (CasterRec& r : m_casterRecs) r.unit = true;
-  pass(true);
+  pass(kUnits, m_casterRecs.size());
+  // the near map: units near the player once more. Not when scenery went into
+  // the units' map (no scenery map): it has none of that scenery.
+  size_t nearEnd = 0;
+  int nearCount = 0;
+  if (m_nearOn && m_nearDS && m_nearRT && !(g_cfg.shadowAllModels && !scenery))
+    for (size_t k = 0; k < m_casterRecs.size(); ++k)
+      if (m_casterRecs[k].unit && m_casterRecs[k].nearCast) {
+        nearEnd = k + 1;
+        ++nearCount;
+      }
+  if (nearCount > 0) {
+    dev->SetRenderTarget(0, m_nearRT);
+    setDepthStencilRaw(dev, m_nearDS);
+    D3DVIEWPORT9 nvp = {0, 0, m_nearSizeCur, m_nearSizeCur, 0.f, 1.f};
+    dev->SetViewport(&nvp);
+    dev->Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1.f, 0);
+    pass(kNear, nearEnd);
+    m_nearFrame = g_capture.frameId;
+    if (scenery) {
+      dev->SetRenderTarget(0, m_shadowRT);
+      dev->SetViewport(&svp);
+    }
+  }
   if (scenery) {
     setDepthStencilRaw(dev, m_sceneryDS);
     dev->Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1.f, 0);
-    pass(false);
+    pass(kScenery, m_casterRecs.size());
     m_sceneryFrame = g_capture.frameId;
   }
   timerEnd(m_timeCasters);
@@ -1394,7 +1504,8 @@ void Renderer::flushCasters(IDirect3DDevice9* dev) {
              r.vb[0], (vd.Usage & D3DUSAGE_DYNAMIC) ? "(dyn)" : "", r.off[0], r.ib, (id.Usage & D3DUSAGE_DYNAMIC) ? "(dyn)" : "",
              r.base, r.minIdx, r.nv, r.start, r.prims);
     }
-    WA_LOG("shadow casters: %d of %d use a dynamic buffer", dyn, int(m_casterRecs.size()));
+    WA_LOG("shadow casters: %d of %d use a dynamic buffer; %d on the near map (%.0f yd around the player)", dyn,
+           int(m_casterRecs.size()), nearCount, m_nearOn ? m_nearRange : 0.f);
   }
   m_casterCount = int(m_casterRecs.size());
   m_casterTotal += m_casterCount;
@@ -2410,15 +2521,14 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   dev->SetPixelShader(m_fogPs);
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
   dev->SetPixelShaderConstantF(0, &consts[0][0], 25);
-  {
-    // c36: horizon band on far water; c37: water haze extras
-    const float gd = g_cfg.hazeGroundDistance > 50.f ? g_cfg.hazeGroundDistance : 50.f;
-    const float extra[2][4] = {
-        {clampf(g_cfg.hazeHorizonGround, 0.f, 1.f), 1.f / gd, g_cfg.raysMaxBrightness > 0.01f ? g_cfg.raysMaxBrightness : 0.01f, 0.f},
-        {clampf(g_cfg.waterDeepFade, 0.f, 1.f), clampf(g_cfg.waterReflectionBrightness, 0.f, 3.f), 0.f, 0.f},
-    };
-    dev->SetPixelShaderConstantF(36, &extra[0][0], 2);
-  }
+  // c36: horizon band on far water; c37: water haze extras (c36 again after the
+  // shadow pass, whose c30..c36 overlap it)
+  const float hazeGd = g_cfg.hazeGroundDistance > 50.f ? g_cfg.hazeGroundDistance : 50.f;
+  const float extra[2][4] = {
+      {clampf(g_cfg.hazeHorizonGround, 0.f, 1.f), 1.f / hazeGd, g_cfg.raysMaxBrightness > 0.01f ? g_cfg.raysMaxBrightness : 0.01f, 0.f},
+      {clampf(g_cfg.waterDeepFade, 0.f, 1.f), clampf(g_cfg.waterReflectionBrightness, 0.f, 3.f), 0.f, 0.f},
+  };
+  dev->SetPixelShaderConstantF(36, &extra[0][0], 2);
   dev->SetFVF(D3DFVF_XYZ);
 
   dev->SetTexture(0, m_depthTex);
@@ -2505,6 +2615,24 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
         {sceneryReach, scenery ? 1.f : 0.f, 0.f, 0.f},
     };
     dev->SetPixelShaderConstantF(30, &sc[0][0], 7);
+    // c38 / c39: the near map, where it was drawn this frame
+    const bool nearMap = m_nearFrame == g_capture.frameId && m_nearTex;
+    const float nc[2][4] = {
+        {m_nearOff[0], m_nearOff[1], 1.f / m_nearRange, nearMap ? 1.f : 0.f},
+        {nearMap ? (g_cfg.shadowBias + 2.f * m_nearRange / float(m_nearSizeCur)) / (2.f * m_lDepth) : 0.f,
+         nearMap ? g_cfg.shadowSoftness / float(m_nearSizeCur) : 0.f, 0.15f, 0.f},
+    };
+    dev->SetPixelShaderConstantF(38, &nc[0][0], 2);
+    if (nearMap) {
+      dev->SetTexture(6, m_nearTex);
+      dev->SetSamplerState(6, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+      dev->SetSamplerState(6, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+      dev->SetSamplerState(6, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+      dev->SetSamplerState(6, D3DSAMP_ADDRESSU, D3DTADDRESS_BORDER);
+      dev->SetSamplerState(6, D3DSAMP_ADDRESSV, D3DTADDRESS_BORDER);
+      dev->SetSamplerState(6, D3DSAMP_BORDERCOLOR, 0xFFFFFFFF);
+      dev->SetSamplerState(6, D3DSAMP_SRGBTEXTURE, FALSE);
+    }
     if (scenery) {
       dev->SetTexture(5, m_sceneryTex);
       dev->SetSamplerState(5, D3DSAMP_MINFILTER, D3DTEXF_POINT);
@@ -2528,6 +2656,8 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     timerBegin(m_timeShadowRecv);
     dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
     timerEnd(m_timeShadowRecv);
+    if (nearMap) dev->SetTexture(6, nullptr);
+    dev->SetPixelShaderConstantF(36, &extra[0][0], 1);
     dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
     dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
     dev->SetPixelShader(m_fogPs);

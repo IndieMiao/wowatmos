@@ -85,7 +85,7 @@ local GROUPS = {
   {
     name = "Unit shadows",
     desc = "Sun shadows of models: with 'All models' every opaque model casts (fences, crates, trees); off = only players, NPCs, creatures and mounts.",
-    checks = { { "shadow.enabled", "Enabled" }, { "shadow.allModels", "All models cast (scenery too)" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" } },
+    checks = { { "shadow.enabled", "Enabled" }, { "shadow.allModels", "All models cast (scenery too)" }, { "shadow.source", "Follow sky sun (off = game light)" }, { "shadow.hideBlobs", "Hide game blob shadows" }, { "shadow.blobFade", "...only in range" }, { "shadow.cascade", "Sharper near you (near map)" } },
     -- { key, label, { { value, text }, ... } }: shadow map 1024 / 2048 / 4096 texels
     choices = { { "shadow.size", "Shadow quality", { { 1024, "Low" }, { 2048, "Medium" }, { 4096, "High" } } } },
     sliders = {
@@ -93,6 +93,7 @@ local GROUPS = {
       { "shadow.range",      "Range (yards)",          10,    200,   5 },
       { "shadow.maxUnits",   "Max units",              8,     256,   4 },
       { "shadow.softness",   "Softness (texels)",      0,     6,     0.25 },
+      { "shadow.nearRange",  "Near map range (yards)", 5,     40,    1 },
       { "shadow.bias",       "Bias (yards)",           0,     0.5,   0.01 },
       { "shadow.reach",      "Reach below unit (yards)", 1,   20,    0.5 },
       { "shadow.sceneryReach", "Scenery shadow length (yards)", 5, 150, 5 },

@@ -84,6 +84,8 @@ struct Config {
   int shadowMaxUnits = 100;      // in a crowd, only this many units nearest the camera cast
   int shadowSize = 2048;         // shadow map texels per side
   float shadowSoftness = 1.5f;   // filter radius in texels
+  bool shadowCascade = true;     // a second, sharper map (2048) around you inside the main one
+  float shadowNearRange = 20.f;  // yards: half the near map's width, centred on you (at most half the range)
   float shadowBias = 0.05f;      // yards of slack against self-shadowing speckle
   bool shadowBlobHide = true;    // never draw the game's round blob shadows (AO and unit shadows replace them)
   bool shadowBlobFade = true;    // hide the game's round blob shadows where ours are drawn, keep them beyond

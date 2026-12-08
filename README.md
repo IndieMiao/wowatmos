@@ -19,6 +19,7 @@ The client must run on DXVK (`d3d9.dll`). Personal project for one client; not t
 - **Unit shadows**: sun shadows of players, NPCs, creatures and mounts by default; `shadow.allModels = 1` makes every
   opaque model cast (fences, crates, trees) at a noticeable cost where there are many of them.
   Unit models are recognised at draw time by their skeleton and replayed from the light into a shadow map;
+  a sharper near map (2048) around you inside the main one (`shadow.cascade`, `shadow.nearRange`),
   soft Poisson filtering, fade with distance, a height limit so a unit on a roof does not also shadow the
   ground below. The game's round blob shadows fade out where these are drawn and stay beyond their range.
 - **Ambient occlusion (GTAO)**: ground-truth AO at half resolution, depth-aware blur and upsampling, applied

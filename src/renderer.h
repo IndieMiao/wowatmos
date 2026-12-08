@@ -56,7 +56,7 @@ class Renderer {
   // caster: ~1000 casters in a village cost half the frame rate).
   // returns the record's index, -1 if not recorded (the casters were already drawn this frame)
   int recordCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
-                   UINT prims, bool unit, int owner);
+                   UINT prims, bool unit, int owner, bool nearCast = false);
   void demoteBody(int owner);
   void flushCasters(IDirect3DDevice9* dev);
   void releaseCasterRecords();
@@ -77,6 +77,7 @@ class Renderer {
     int constCount;   // registers stored (only what changed since the previous caster)
     bool unit;        // a unit's model (short reach) or scenery (its own map, long reach)
     int owner;        // record of the unit body it belongs to (the body itself, its parts, attachments), -1 none
+    bool nearCast;    // a unit's model on the near map (drawn there too)
   };
   std::vector<CasterRec> m_casterRecs;
   std::vector<float> m_casterConsts;
@@ -165,6 +166,19 @@ class Renderer {
   IDirect3DTexture9* m_sceneryTex = nullptr;
   IDirect3DSurface9* m_sceneryDS = nullptr;
   int m_sceneryRecs = 0;                   // scenery casters recorded this frame
+  // Near cascade: a second unit map, square around the player, sharper (same
+  // light, same depth range along it: bias and reach carry over). The receiver
+  // takes it where it covers the pixel, the main map elsewhere.
+  IDirect3DTexture9* m_nearTex = nullptr;
+  IDirect3DSurface9* m_nearDS = nullptr;
+  IDirect3DSurface9* m_nearRT = nullptr;   // colour target of its size (never written)
+  UINT m_nearSizeCur = 0;
+  bool m_nearOn = false;                   // this frame's unit casters near the player also go to it
+  unsigned m_nearFrame = ~0u;              // frame the near map was drawn in
+  float m_nearRange = 20.f;                // half its width (yards)
+  float m_nearOff[2] = {0.f, 0.f};         // its centre - the main map's centre, along right / up (yards)
+  float m_nearProj[4][4] = {};             // c2..c5 for it: camera view space -> near map clip
+  bool m_bodyNear = true;                  // the last unit body lies on the near map (its parts follow)
   unsigned m_sceneryFrame = ~0u;           // frame the scenery map was drawn in
   UINT m_shadowSizeCur = 0;
   unsigned m_shadowPrepFrame = ~0u;          // frame the light setup was made for
