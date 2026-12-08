@@ -108,8 +108,8 @@ static const Entry kEntries[] = {
   E("haze", "horizonSky", Float, hazeHorizonSky, "0..1: bright band in the sky at the horizon, matching the farthest haze"),
   E("haze", "horizonWidth", Float, hazeHorizonWidth, "degrees above the horizon where that band has faded to 1/e"),
 
-  E("haze", "horizonGround", Float, hazeHorizonGround, "0..1: the horizon band also on far ground and water, so they meet the sky without a hard line"),
-  E("haze", "groundDistance", Float, hazeGroundDistance, "yards where far ground and water near the horizon have fully joined the band"),
+  E("haze", "horizonGround", Float, hazeHorizonGround, "0..1: the horizon band also on far water, so the sea meets the sky without a hard line (never on land: it made a level stripe at eye height)"),
+  E("haze", "groundDistance", Float, hazeGroundDistance, "yards where far water near the horizon has fully joined the band"),
 
   E("ao", "enabled", Bool, aoEnabled, "ambient occlusion (GTAO): contact darkening in corners, under eaves, around feet"),
   E("ao", "strength", Float, aoStrength, "0..1: how much the occlusion darkens the scene"),

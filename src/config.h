@@ -100,8 +100,8 @@ struct Config {
   float hazeDesaturate = 0.25f;        // 0..1 how far the far haze turns grey
   float hazeHorizonSky = 1.f;          // 0..1 strength of the horizon band in the sky
   float hazeHorizonWidth = 8.f;        // degrees above the horizon where the band has faded to 1/e
-  float hazeHorizonGround = 1.f;       // 0..1 the horizon band also on far ground and water (no hard line where they end)
-  float hazeGroundDistance = 800.f;    // yards where far ground / water near the horizon has fully joined the band
+  float hazeHorizonGround = 1.f;       // 0..1 the horizon band also on far water (no hard line where it ends)
+  float hazeGroundDistance = 800.f;    // yards where far water near the horizon has fully joined the band
 
   // [ao] ground-truth ambient occlusion (GTAO), half resolution
   bool aoEnabled = true;

@@ -7,7 +7,8 @@
 #include "common.hlsli"
 
 sampler2D s_depthLive : register(s7);  // the live INTZ when s0 holds the depth copied at the water (c_fogDepth.x = 1)
-float4 c_fogDepth : register(c25);  // x: s7 holds the live depth; y: 1 / mean gain of the rolling top
+sampler2D s_bed : register(s6);        // R32F depth before the water (c_fogDepth.z = 1): water where s0 is nearer
+float4 c_fogDepth : register(c25);  // x: s7 holds the live depth; y: 1 / mean gain of the rolling top; z: s6 holds the bed
 
 // Henyey-Greenstein phase function, scaled so it averages 1 over the sphere.
 float phaseHG(float cosTheta, float g) {
@@ -126,6 +127,8 @@ float opticalDepth(float3 p0, float3 dir, float len, float jitter) {
 
 float4 main(float2 vpos : VPOS) : COLOR0 {
   float depth = sampleDepth(vpos);
+  // water surfaces: the depth with them (s0) is nearer than the bed saved before them
+  bool water = c_fogDepth.z > 0.5 && tex2Dlod(s_bed, float4((vpos + 0.5) * c_target.zw, 0, 0)).r - depth > 0.0;
   // s0 is the depth with the water surfaces, copied when the water was done;
   // models drawn after that (your character faded out near the camera, Shadow
   // Form) are only in the live depth. Nearer of the two: on water the live one
@@ -186,11 +189,13 @@ float4 main(float2 vpos : VPOS) : COLOR0 {
   far = far * (2.0 - far);
   if (sky) {
     opacity = max(opacity, horizonBand(dir));
-  } else {
-    // far ground and water near the horizon join the band, so where they end
-    // (water stops being drawn ~900 yards out) they meet the sky without a line
+  } else if (water) {
+    // far water near the horizon joins the band, so where it ends (water stops
+    // being drawn ~900 yards out) it meets the sky without a line. Water only:
+    // on land the band followed the eye's height, not the land - a level stripe
+    // of haze (and sun glow) across every far cliff at the camera's height
     float g = saturate(dist * c_hazeGround.y);
-    // (both sides of the horizon: looking down at nearer ground is not "at the horizon")
+    // (looking down at nearer water is not "at the horizon")
     float band = exp(-abs(dir.z) * c_haze.y) * c_fog2.w;
     opacity = max(opacity, band * g * g * (3.0 - 2.0 * g) * c_hazeGround.x);
   }

@@ -109,7 +109,7 @@ local GROUPS = {
       { "haze.desaturate",        "Far haze greying",       0,     1,     0.05 },
       { "haze.horizonSky",        "Horizon band in sky",    0,     1,     0.05 },
       { "haze.horizonWidth",      "Horizon band (degrees)", 1,     40,    0.5 },
-      { "haze.horizonGround",     "Band on far ground/water", 0,   1,     0.05 },
+      { "haze.horizonGround",     "Band on far water", 0,   1,     0.05 },
       { "haze.groundDistance",    "Band full at (yards)",   100,   2000,  50 },
     },
   },

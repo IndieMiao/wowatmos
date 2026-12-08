@@ -2411,7 +2411,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
   dev->SetVertexShaderConstantF(0, halfPixel, 1);
   dev->SetPixelShaderConstantF(0, &consts[0][0], 25);
   {
-    // c36: horizon band on far surfaces; c37: water haze extras
+    // c36: horizon band on far water; c37: water haze extras
     const float gd = g_cfg.hazeGroundDistance > 50.f ? g_cfg.hazeGroundDistance : 50.f;
     const float extra[2][4] = {
         {clampf(g_cfg.hazeHorizonGround, 0.f, 1.f), 1.f / gd, g_cfg.raysMaxBrightness > 0.01f ? g_cfg.raysMaxBrightness : 0.01f, 0.f},
@@ -2613,9 +2613,20 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     const bool surf = m_surfFrame == g_capture.frameId && m_surfTex;
     // c24 / c25 again: a water pass in this same call (water not done
     // mid-frame) uploads its own constants to c24..c29
-    const float fd[4] = {surf ? 1.f : 0.f, m_fogSwingNorm, 0.f, 0.f};
+    // the bed depth tells water from land: the horizon band goes on far water only
+    const bool bed = m_bedFrame == g_capture.frameId && m_bedTex;
+    const float fd[4] = {surf ? 1.f : 0.f, m_fogSwingNorm, bed ? 1.f : 0.f, 0.f};
     dev->SetPixelShaderConstantF(24, m_fogNoise2, 1);
     dev->SetPixelShaderConstantF(25, fd, 1);
+    if (bed) {
+      dev->SetTexture(6, m_bedTex);
+      dev->SetSamplerState(6, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+      dev->SetSamplerState(6, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+      dev->SetSamplerState(6, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+      dev->SetSamplerState(6, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+      dev->SetSamplerState(6, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+      dev->SetSamplerState(6, D3DSAMP_SRGBTEXTURE, FALSE);
+    }
     if (surf) {
       dev->SetTexture(0, m_surfTex);
       dev->SetTexture(7, m_depthTex);
@@ -2628,6 +2639,7 @@ void Renderer::drawFog(IDirect3DDevice9* dev, int passes) {
     }
     dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof quad[0]);
     if (surf) dev->SetTexture(7, nullptr);
+    if (bed) dev->SetTexture(6, nullptr);
   }
 }
 
