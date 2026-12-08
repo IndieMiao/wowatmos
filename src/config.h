@@ -80,7 +80,7 @@ struct Config {
   bool shadowEnabled = true;
   bool shadowAllModels = false;  // every opaque model casts (fences, barrels, trees too); off = units only (much cheaper in dense places)
   float shadowStrength = 0.5f;   // 0..1 how dark the shadow gets
-  float shadowRange = 80.f;      // yards: half the shadow map's width; it sits half a range ahead of you
+  float shadowRange = 60.f;      // yards: half the shadow map's width; it sits half a range ahead of you (the near map is sharp close by)
   int shadowMaxUnits = 100;      // in a crowd, only this many units nearest the camera cast
   int shadowSize = 2048;         // shadow map texels per side
   float shadowSoftness = 1.5f;   // filter radius in texels
