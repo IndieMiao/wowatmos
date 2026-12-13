@@ -1106,6 +1106,32 @@ bool Renderer::prepareShadowFrame(IDirect3DDevice9* dev, const D3DMATRIX& camVie
   return m_unitN > 0 || g_cfg.shadowAllModels;
 }
 
+// The client also uses the bone palette for batches of identical scenery:
+// one transform per copy. Which copy comes first changes with the camera. If
+// that copy happens to be near a unit, an entire stand of trees can get into
+// the unit map and hide a character's shadow under a canopy beyond reach.
+static bool isSceneryBatch(UINT nv, UINT prims, int bones) {
+  // Both counts scale with the number of copies (e.g. 9 x 84 vertices,
+  // 9 x 12 trunk or 9 x 44 leaf triangles). A skeleton can match by chance,
+  // so also require widely separated origins in the same view-space upload.
+  if (bones < 2 || nv % bones != 0 || prims % bones != 0) return false;
+  int high = 0;
+  const float* c = vsConstants(high);
+  if (bones > (high - 31) / 3) return false;
+  // Compare all pairs so reordering the copies or rotating the view cannot
+  // change the test. Most batches already pass on the first pair.
+  const float* palette = c + 31 * 4;
+  for (int i = 1; i < bones; ++i) {
+    const float* a = palette + i * 12;
+    for (int j = 0; j < i; ++j) {
+      const float* b = palette + j * 12;
+      const float dx = a[3] - b[3], dy = a[7] - b[7], dz = a[11] - b[11];
+      if (dx * dx + dy * dy + dz * dz > 8.f * 8.f) return true;
+    }
+  }
+  return false;
+}
+
 void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start,
                           UINT prims, const float root[3], int rootState, int bones, const D3DMATRIX& camView,
                           const float gameProj[4][4]) {
@@ -1145,7 +1171,10 @@ void Renderer::drawCaster(IDirect3DDevice9* dev, D3DPRIMITIVETYPE t, INT base, U
   // Is it a unit's model? Its root bone sits right over where a unit stands:
   // tight sideways (a fence or crate next to you must not count), loose upward
   // (a rider sits a few yards above the mount's position).
-  if (rootState == 2) {  // a new object without its root bone: can't tell - scenery
+  // Reject instanced scenery before it can inherit a body or claim its slot.
+  // A new object without a root (state 2) also goes straight to scenery.
+  if (rootState == 2 || (rootState == 1 && isSceneryBatch(nv, prims, bones))) {
+    if (g_logCasters && rootState == 1) WA_LOG("caster: batch of %d distant instances -> scenery", bones);
     m_lastCasterWasUnit = m_ownerWasUnit = false;
     m_bodyOwner = -1;
     m_lastBodyVb = nullptr;
