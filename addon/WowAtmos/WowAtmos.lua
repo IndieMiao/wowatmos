@@ -90,7 +90,7 @@ local GROUPS = {
     choices = { { "shadow.size", "Shadow quality", { { 1024, "Low" }, { 2048, "Medium" }, { 4096, "High" } } } },
     sliders = {
       { "shadow.strength",   "Strength",               0,     1,     0.05 },
-      { "shadow.range",      "Range (yards)",          10,    200,   5 },
+      { "shadow.range",      "Range (yards)",          10,    200,   1 },
       { "shadow.maxUnits",   "Max units",              8,     256,   4 },
       { "shadow.softness",   "Softness (texels)",      0,     6,     0.25 },
       { "shadow.nearRange",  "Near map range (yards)", 5,     40,    1 },
