@@ -115,9 +115,19 @@ struct ViewTally {
 ViewTally g_viewTally[4];
 int g_viewTallyN = 0;
 
-bool isBillboardBasis(const D3DMATRIX& m) {
-  return std::fabs(std::fabs(m._13) - 1.f) < 1e-3f && std::fabs(std::fabs(m._21) - 1.f) < 1e-3f &&
-         std::fabs(std::fabs(m._32) - 1.f) < 1e-3f;
+bool isBillboardView(const D3DMATRIX& m) {
+  // A level camera within 2.56 degrees of either X axis also has three
+  // near-unit entries. Check the signed basis and the off-axis terms.
+  constexpr float e = 1e-4f;
+  if (std::fabs(m._13 - 1.f) > e || std::fabs(m._21 + 1.f) > e || std::fabs(m._32 - 1.f) > e ||
+      std::fabs(m._11) > e || std::fabs(m._12) > e || std::fabs(m._22) > e ||
+      std::fabs(m._23) > e || std::fabs(m._31) > e || std::fabs(m._33) > e)
+    return false;
+
+  // Looking exactly along +X gives the same basis. Sky sprites are translated
+  // in camera space (12 yards in frame logs), while the world uses a zero
+  // translation with a little rounding noise.
+  return m._41 * m._41 + m._42 * m._42 + m._43 * m._43 > 1.f;
 }
 
 bool sameRotation(const D3DMATRIX& a, const D3DMATRIX& b) {
@@ -323,12 +333,10 @@ HRESULT STDMETHODCALLTYPE hkSetTransform(IDirect3DDevice9* self, D3DTRANSFORMSTA
     g_bandDirty = true;
   }
   if (g_inWorld && !g_internal && m) {
-    // a sky body's billboard matrix: rotation = fixed axis swap (|_13|, |_21|, |_32| = 1)
     if (t == D3DTS_VIEW) {
-      bool billboard = isBillboardBasis(*m);
       g_curView = *m;
-      g_curViewBillboard = billboard;
-      g_curViewUsable = !billboard && !isIdentity3x3(*m);
+      g_curViewBillboard = isBillboardView(*m);
+      g_curViewUsable = !g_curViewBillboard && !isIdentity3x3(*m);
       if (g_curViewUsable) {
         g_lastCameraView = *m;
         g_haveCameraView = true;
